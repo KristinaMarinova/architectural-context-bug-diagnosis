@@ -23,10 +23,3 @@ We will use code from before each bug was fixed and keep the fixes hidden from t
 4. Run the localization experiment, then the discovery experiment.
 
 We will compare the answers with documented fixes, review explanations, and investigate additional findings. Findings we cannot confirm will be marked as uncertain.
-
-## Status and documents
-
-Planning stage; no experiment code yet. See the [project proposal](docs/proposal.docx) for the study plan.
-
-- **19 November 2026:** initial results.
-- **16 December 2026:** final report.
