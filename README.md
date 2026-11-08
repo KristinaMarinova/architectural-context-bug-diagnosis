@@ -18,3 +18,29 @@ We run each setup three times in fresh sessions (**300 runs**). We keep the fix 
 - **19 Nov, midnight:** midway report only.
 - **16 Dec:** final report and materials to reproduce the study.
 - **17 Dec:** five-minute group presentation.
+
+## Local setup
+
+Use Python 3.12.16 (recorded in `.python-version`) and one environment named `.venv`.
+With uv installed:
+
+```bash
+uv python install 3.12.16
+uv venv --python 3.12.16 --seed .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+`requirements.txt` pins the direct baseline dependencies, including LiteLLM MCP
+support. Transitive dependencies are not fully locked.
+
+For the baseline, start Docker and download its image:
+
+```bash
+docker pull debian:bookworm-slim
+export OPENAI_MODEL="gpt-6-luna"
+```
+
+Set `OPENAI_API_KEY` in your local shell without committing it, then run
+`python baseline.py`. This uses the API billing associated with your key.
+In an IDE, select `.venv/bin/python` as the interpreter.
