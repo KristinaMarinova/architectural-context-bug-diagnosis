@@ -8,6 +8,7 @@ from pathlib import Path
 
 from extract_structure import (
     create_parser,
+    extract_file,
     find_python_files,
     read_source,
     node_text,
@@ -358,6 +359,32 @@ class ExtractImportedNamesTests(unittest.TestCase):
             result,
             [{"name": "*", "alias": None}],
         )
+
+
+class ExtractFileTests(unittest.TestCase):
+    def test_nested_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            path = root / "pkg" / "reader.py"
+            path.parent.mkdir()
+            path.write_text("from . import helpers\nclass Reader:\n    def read(self): pass\n")
+            result = extract_file(path, root, create_parser())
+
+        self.assertEqual(set(result), {"path", "parse_has_errors", "definitions", "imports"})
+        self.assertEqual(result["path"], "pkg/reader.py")
+        self.assertFalse(result["parse_has_errors"])
+        self.assertEqual([d["qualified_name"] for d in result["definitions"]], ["Reader", "Reader.read"])
+        self.assertEqual(len(result["imports"]), 1)
+
+    def test_syntax_error_keeps_valid_definitions(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            path = root / "broken.py"
+            path.write_text("def ok(): pass\nx = (\n")
+            result = extract_file(path, root, create_parser())
+
+        self.assertTrue(result["parse_has_errors"])
+        self.assertEqual(result["definitions"][0]["qualified_name"], "ok")
 
 
 if __name__ == "__main__":

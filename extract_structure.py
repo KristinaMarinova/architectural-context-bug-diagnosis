@@ -252,5 +252,18 @@ def extract_definitions(root_node: Node, source: bytes) -> list[dict]:
     return definitions
 
 
+def extract_file(path: Path, source_folder: Path, parser: Parser) -> dict:
+    """collect definitions and imports from one repository file."""
+    source = read_source(path)
+    root = parser.parse(source).root_node
+
+    return {
+        "path": path.relative_to(source_folder).as_posix(),
+        "definitions": extract_definitions(root, source),
+        "imports": extract_imports(root, source),
+        "parse_has_errors": root.has_error
+    }
+
+
 def extract_structure(source_folder: Path) -> dict:
     pass
