@@ -310,3 +310,24 @@ def extract_structure(source_folder: Path) -> dict:
         "files": files,
         "errors": errors,
     }
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("source_folder", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+
+    if not args.source_folder.is_dir():
+        parser.error("source_folder must be an existing directory")
+
+    structure = extract_structure(args.source_folder)
+
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_text(json.dumps(structure, indent=2) + "\n", encoding="utf-8")
+    
+    print(f"saved structure to {args.output}")
+
+
+if __name__ == "__main__":
+    main()
