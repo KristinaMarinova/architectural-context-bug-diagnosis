@@ -12,6 +12,7 @@ from extract_structure import (
     read_source,
     node_text,
     extract_definitions,
+    extract_imported_names,
 )
 
 
@@ -222,6 +223,54 @@ class ExtractDefinitionsTests(unittest.TestCase):
         result = extract_definitions(tree.root_node, source)
 
         self.assertEqual(result, [])
+
+
+class ExtractImportedNamesTests(unittest.TestCase):
+    def test_extracts_plain_imports_and_aliases(self):
+        """Preserve dotted module names and explicitly declared aliases."""
+        source = b"import os, xml.etree, numpy as np\n"
+        tree = create_parser().parse(source)
+        import_node = tree.root_node.named_children[0]
+
+        result = extract_imported_names(import_node, source)
+
+        self.assertEqual(
+            result,
+            [
+                {"name": "os", "alias": None},
+                {"name": "xml.etree", "alias": None},
+                {"name": "numpy", "alias": "np"},
+            ],
+        )
+
+    def test_extracts_names_from_a_from_import(self):
+        """Extract imported objects without including the source module."""
+        source = b"from pathlib import Path, PurePath as Pure\n"
+        tree = create_parser().parse(source)
+        import_node = tree.root_node.named_children[0]
+
+        result = extract_imported_names(import_node, source)
+
+        self.assertEqual(
+            result,
+            [
+                {"name": "Path", "alias": None},
+                {"name": "PurePath", "alias": "Pure"},
+            ],
+        )
+
+    def test_extracts_wildcard_import(self):
+        """Represent a wildcard explicitly without guessing its contents."""
+        source = b"from package import *\n"
+        tree = create_parser().parse(source)
+        import_node = tree.root_node.named_children[0]
+
+        result = extract_imported_names(import_node, source)
+
+        self.assertEqual(
+            result,
+            [{"name": "*", "alias": None}],
+        )
 
 
 if __name__ == "__main__":

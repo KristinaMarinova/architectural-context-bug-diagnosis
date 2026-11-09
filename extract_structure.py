@@ -103,6 +103,48 @@ def node_text(node: Node, source: bytes) -> str:
     return source[node.start_byte:node.end_byte].decode("utf-8")
 
 
+def extract_imported_names(node: Node, source: bytes) -> list[dict]:
+    """Extract imported names and aliases from an import statement.
+
+    Args:
+        node (Node): An import_statement or import_from_statement node.
+        source (bytes): The exact UTF-8 bytes used to parse the tree.
+
+    Returns:
+        list[dict]: Imported names with their aliases, or None when
+        no alias is present. Wildcard imports use "*" as their name.
+    """
+    imported_names = []
+
+    for name_node in node.children_by_field_name("name"):
+        if name_node.type == "aliased_import":
+            original_node = name_node.child_by_field_name("name")
+            alias_node = name_node.child_by_field_name("alias")
+
+            if original_node is None or alias_node is None:
+                continue
+
+            imported_names.append(
+                {
+                    "name": node_text(original_node, source),
+                    "alias": node_text(alias_node, source),
+                }
+            )
+        else:
+            imported_names.append(
+                {
+                    "name": node_text(name_node, source),
+                    "alias": None,
+                }
+            )
+
+    for child in node.named_children:
+        if child.type == "wildcard_import":
+            imported_names.append({"name": "*", "alias": None})
+
+    return imported_names
+
+
 def extract_definitions(root_node: Node, source: bytes) -> list[dict]:
     """Extract class and function definitions from a Python syntax tree.
 
