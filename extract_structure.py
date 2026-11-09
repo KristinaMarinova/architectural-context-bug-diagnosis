@@ -266,4 +266,47 @@ def extract_file(path: Path, source_folder: Path, parser: Parser) -> dict:
 
 
 def extract_structure(source_folder: Path) -> dict:
-    pass
+    """Extract structural information from a Python repository snapshot.
+
+    Reuse one parser across files and record individual file failures
+    without stopping the analysis of the remaining files.
+
+    Args:
+        source_folder (Path): Root directory of the repository snapshot.
+
+    Returns:
+        dict: Schema version, successfully analyzed files, and file errors.
+        Paths in file errors are relative to the repository root.
+
+    Raises:
+        NotADirectoryError: If source_folder is not an existing directory.
+    """
+    if not source_folder.is_dir():
+        raise NotADirectoryError(
+            f"Repository directory does not exist or is not a directory: "
+            f"{source_folder}"
+        )
+
+    parser = create_parser()
+    files = []
+    errors = []
+
+    for path in find_python_files(source_folder):
+        try:
+            file_result = extract_file(path, source_folder, parser)
+        except (OSError, UnicodeError, SyntaxError, RecursionError) as error:
+            errors.append(
+                {
+                    "path": path.relative_to(source_folder).as_posix(),
+                    "type": type(error).__name__,
+                    "message": str(error),
+                }
+            )
+        else:
+            files.append(file_result)
+
+    return {
+        "schema_version": 1,
+        "files": files,
+        "errors": errors,
+    }

@@ -15,8 +15,10 @@ from extract_structure import (
     extract_definitions,
     extract_imported_names,
     extract_imports,
+    extract_structure,
 )
 
+from unittest.mock import patch, sentinel
 
 class CreateParserTests(unittest.TestCase):
     def test_parser_recognizes_python_function(self):
@@ -385,6 +387,110 @@ class ExtractFileTests(unittest.TestCase):
 
         self.assertTrue(result["parse_has_errors"])
         self.assertEqual(result["definitions"][0]["qualified_name"], "ok")
+
+
+class ExtractStructureTests(unittest.TestCase):
+    def setUp(self):
+        """Create a temporary repository for each test."""
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+
+    def test_collects_results_in_order_and_reuses_parser(self):
+        """Pass each file to the extractor using the same parser."""
+        first = self.root / "a.py"
+        second = self.root / "b.py"
+        first.write_text("a = 1\n", encoding="utf-8")
+        second.write_text("b = 2\n", encoding="utf-8")
+
+        expected_files = [
+            {
+                "path": "a.py",
+                "parse_has_errors": False,
+                "definitions": [],
+                "imports": [],
+            },
+            {
+                "path": "b.py",
+                "parse_has_errors": False,
+                "definitions": [],
+                "imports": [],
+            },
+        ]
+
+        with (
+            patch(
+                "extract_structure.create_parser",
+                return_value=sentinel.parser,
+            ) as mock_parser,
+            patch(
+                "extract_structure.extract_file",
+                create=True,
+                side_effect=expected_files,
+            ) as mock_extract,
+        ):
+            result = extract_structure(self.root)
+
+        self.assertEqual(result["schema_version"], 1)
+        self.assertEqual(result["files"], expected_files)
+        self.assertEqual(result["errors"], [])
+        mock_parser.assert_called_once_with()
+
+        self.assertEqual(
+            [call.args for call in mock_extract.call_args_list],
+            [
+                (first, self.root, sentinel.parser),
+                (second, self.root, sentinel.parser),
+            ],
+        )
+
+    def test_continues_after_a_file_failure(self):
+        """Record an unreadable file and still analyze the next file."""
+        (self.root / "a.py").write_text("a = 1\n", encoding="utf-8")
+        (self.root / "b.py").write_text("b = 2\n", encoding="utf-8")
+
+        successful_result = {
+            "path": "b.py",
+            "parse_has_errors": False,
+            "definitions": [],
+            "imports": [],
+        }
+
+        with patch(
+                "extract_structure.extract_file",
+                create=True,
+                side_effect=[
+                    OSError("Cannot read file"),
+                    successful_result,
+                ],
+        ):
+            result = extract_structure(self.root)
+
+        self.assertEqual(result["files"], [successful_result])
+        self.assertEqual(
+            result["errors"],
+            [
+                {
+                    "path": "a.py",
+                    "type": "OSError",
+                    "message": "Cannot read file",
+                }
+            ],
+        )
+
+    def test_empty_repository_returns_empty_results(self):
+        """An empty directory produces no files and no errors."""
+        result = extract_structure(self.root)
+
+        self.assertEqual(
+            result,
+            {"schema_version": 1, "files": [], "errors": []},
+        )
+
+    def test_missing_directory_raises_error(self):
+        """Reject a missing repository instead of reporting empty results."""
+        with self.assertRaises(NotADirectoryError):
+            extract_structure(self.root / "missing")
 
 
 if __name__ == "__main__":
