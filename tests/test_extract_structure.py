@@ -11,6 +11,7 @@ from extract_structure import (
     find_python_files,
     read_source,
     node_text,
+    extract_definitions,
 )
 
 
@@ -156,6 +157,71 @@ class NodeTextTests(unittest.TestCase):
         result = node_text(value_node, source)
 
         self.assertEqual(result, '"ciao 👋"')
+
+
+class ExtractDefinitionsTests(unittest.TestCase):
+    def test_extracts_class_and_method(self):
+        """Methods include their class name and correct source lines."""
+        source = (
+            "class Calculator:\n"
+            "    def add(self, a, b):\n"
+            "        return a + b\n"
+        ).encode("utf-8")
+
+        tree = create_parser().parse(source)
+
+        result = extract_definitions(tree.root_node, source)
+
+        self.assertEqual(
+            result,
+            [
+                {
+                    "kind": "class",
+                    "name": "Calculator",
+                    "qualified_name": "Calculator",
+                    "start_line": 1,
+                    "end_line": 3,
+                },
+                {
+                    "kind": "function",
+                    "name": "add",
+                    "qualified_name": "Calculator.add",
+                    "start_line": 2,
+                    "end_line": 3,
+                },
+            ],
+        )
+
+    def test_tracks_nested_functions_without_leaking_scope(self):
+        """Nested names retain their parent; later functions stay separate."""
+        source = (
+            "def outer():\""
+            "\n"
+            "    def inner():\n"
+            "        pass\n"
+            "    return inner\n"
+            "\n"
+            "def independent():\n"
+            "    pass\n"
+        ).encode("utf-8")
+
+        tree = create_parser().parse(source)
+
+        result = extract_definitions(tree.root_node, source)
+
+        self.assertEqual(
+            [definition["qualified_name"] for definition in result],
+            ["outer", "outer.inner", "independent"],
+        )
+
+    def test_returns_empty_list_when_there_are_no_definitions(self):
+        """Assignments alone do not produce class or function definitions."""
+        source = b"value = 42\n"
+        tree = create_parser().parse(source)
+
+        result = extract_definitions(tree.root_node, source)
+
+        self.assertEqual(result, [])
 
 
 if __name__ == "__main__":

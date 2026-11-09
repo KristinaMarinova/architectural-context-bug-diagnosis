@@ -19,6 +19,7 @@ EXCLUDED_DIRECTORIES = {
     "dist",
 }
 
+
 def create_parser() -> Parser:
     """Create a Tree-sitter parser configured for Python source code.
 
@@ -27,7 +28,6 @@ def create_parser() -> Parser:
     """
     python_language = Language(tree_sitter_python.language())
     return Parser(python_language)
-
 
 
 def find_python_files(source_folder: Path) -> list[Path]:
@@ -60,6 +60,7 @@ def find_python_files(source_folder: Path) -> list[Path]:
         python_files.append(path)
 
     return sorted(python_files)
+
 
 def read_source(path: Path) -> bytes:
     """Read a Python source file and return its contents as UTF-8 bytes.
@@ -100,6 +101,58 @@ def node_text(node: Node, source: bytes) -> str:
         str: Decoded source text between the node's byte offsets.
     """
     return source[node.start_byte:node.end_byte].decode("utf-8")
+
+
+def extract_definitions(root_node: Node, source: bytes) -> list[dict]:
+    """Extract class and function definitions from a Python syntax tree.
+
+    Include nested definitions and methods. Represent methods as functions,
+    using their enclosing class or function names in the qualified name.
+
+    Args:
+        root_node (Node): Root of the syntax tree to inspect.
+        source (bytes): The exact UTF-8 bytes used to parse the tree.
+
+    Returns:
+        list[dict]: Definitions in source order, with their kind, name,
+        qualified name, and inclusive one-based start and end lines.
+    """
+    definitions = []
+
+    def visit(node: Node, scope: tuple[str, ...]) -> None:
+        """Visit a node and its children, tracking enclosing definitions."""
+        child_scope = scope
+
+        if node.type in {"class_definition", "function_definition"}:
+            name_node = node.child_by_field_name("name")
+
+            if name_node is not None:
+                name = node_text(name_node, source)
+                child_scope = scope + (name,)
+
+                # Tree-sitter uses zero-based positions and an exclusive end.
+                end_row, end_column = node.end_point
+                end_line = end_row + (1 if end_column > 0 else 0)
+
+                definitions.append(
+                    {
+                        "kind": (
+                            "class"
+                            if node.type == "class_definition"
+                            else "function"
+                        ),
+                        "name": name,
+                        "qualified_name": ".".join(child_scope),
+                        "start_line": node.start_point.row + 1,
+                        "end_line": end_line,
+                    }
+                )
+
+        for child in node.named_children:
+            visit(child, child_scope)
+
+    visit(root_node, ())
+    return definitions
 
 
 def extract_structure(source_folder: Path) -> dict:
