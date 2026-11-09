@@ -145,6 +145,61 @@ def extract_imported_names(node: Node, source: bytes) -> list[dict]:
     return imported_names
 
 
+def extract_imports(root_node: Node, source: bytes) -> list[dict]:
+    """Collect import statements from a Python syntax tree.
+
+    Include imports nested inside functions, classes, or conditions.
+    Record their syntax without resolving modules to repository files.
+
+    Args:
+        root_node (Node): Root of the syntax tree to inspect.
+        source (bytes): The exact UTF-8 bytes used to parse the tree.
+
+    Returns:
+        list[dict]: Imports in source order, including their kind,
+        source module, relative level, imported names, line, and text.
+        Plain imports have no source module; their modules appear
+        directly in the names list.
+    """
+    imports = []
+
+    def visit(node: Node) -> None:
+        """Visit syntax nodes and record each import statement."""
+        if node.type in {"import_statement", "import_from_statement"}:
+            module = None
+            relative_level = 0
+
+            if node.type == "import_from_statement":
+                module_node = node.child_by_field_name("module_name")
+
+                if module_node is not None:
+                    module_text = node_text(module_node, source)
+                    module = module_text.lstrip(".")
+                    relative_level = len(module_text) - len(module)
+
+            imports.append(
+                {
+                    "kind": (
+                        "from"
+                        if node.type == "import_from_statement"
+                        else "import"
+                    ),
+                    "module": module,
+                    "relative_level": relative_level,
+                    "names": extract_imported_names(node, source),
+                    "line": node.start_point.row + 1,
+                    "text": node_text(node, source),
+                }
+            )
+            return
+
+        for child in node.named_children:
+            visit(child)
+
+    visit(root_node)
+    return imports
+
+
 def extract_definitions(root_node: Node, source: bytes) -> list[dict]:
     """Extract class and function definitions from a Python syntax tree.
 

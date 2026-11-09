@@ -13,6 +13,7 @@ from extract_structure import (
     node_text,
     extract_definitions,
     extract_imported_names,
+    extract_imports,
 )
 
 
@@ -158,6 +159,92 @@ class NodeTextTests(unittest.TestCase):
         result = node_text(value_node, source)
 
         self.assertEqual(result, '"ciao 👋"')
+
+
+class ExtractImportsTests(unittest.TestCase):
+    def test_collects_plain_and_from_imports(self):
+        """Record complete information for both main import forms."""
+        source = (
+            "import numpy as np\n"
+            "from pathlib import Path\n"
+        ).encode("utf-8")
+        tree = create_parser().parse(source)
+
+        result = extract_imports(tree.root_node, source)
+
+        self.assertEqual(
+            result,
+            [
+                {
+                    "kind": "import",
+                    "module": None,
+                    "relative_level": 0,
+                    "names": [{"name": "numpy", "alias": "np"}],
+                    "line": 1,
+                    "text": "import numpy as np",
+                },
+                {
+                    "kind": "from",
+                    "module": "pathlib",
+                    "relative_level": 0,
+                    "names": [{"name": "Path", "alias": None}],
+                    "line": 2,
+                    "text": "from pathlib import Path",
+                },
+            ],
+        )
+
+    def test_records_relative_import_levels(self):
+        """Separate leading dots from the relative module name."""
+        examples = [
+            ("from .utils import helper\n", "utils", 1),
+            ("from ..utils import helper\n", "utils", 2),
+            ("from . import helper\n", "", 1),
+        ]
+
+        for statement, expected_module, expected_level in examples:
+            with self.subTest(statement=statement):
+                source = statement.encode("utf-8")
+                tree = create_parser().parse(source)
+
+                result = extract_imports(tree.root_node, source)
+
+                self.assertEqual(len(result), 1)
+                self.assertEqual(result[0]["module"], expected_module)
+                self.assertEqual(
+                    result[0]["relative_level"],
+                    expected_level,
+                )
+                self.assertEqual(
+                    result[0]["names"],
+                    [{"name": "helper", "alias": None}],
+                )
+
+    def test_collects_imports_inside_functions(self):
+        """Find nested imports and preserve their original line numbers."""
+        source = (
+            "def load():\n"
+            "    import json\n"
+        ).encode("utf-8")
+        tree = create_parser().parse(source)
+
+        result = extract_imports(tree.root_node, source)
+
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["line"], 2)
+        self.assertEqual(
+            result[0]["names"],
+            [{"name": "json", "alias": None}],
+        )
+
+    def test_returns_empty_list_without_imports(self):
+        """Code without imports produces an empty list."""
+        source = b"value = 42\n"
+        tree = create_parser().parse(source)
+
+        result = extract_imports(tree.root_node, source)
+
+        self.assertEqual(result, [])
 
 
 class ExtractDefinitionsTests(unittest.TestCase):
