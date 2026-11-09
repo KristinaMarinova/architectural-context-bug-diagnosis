@@ -1,4 +1,4 @@
-"""Small offline tests for the first two extraction functions.
+"""Small offline tests for the structure extraction helpers.
 
 Run from the project root: python -m unittest discover -s tests -v
 """
@@ -6,13 +6,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from extract_structure import create_parser, find_python_files
-
 from extract_structure import (
     create_parser,
     find_python_files,
     read_source,
+    node_text,
 )
+
 
 class CreateParserTests(unittest.TestCase):
     def test_parser_recognizes_python_function(self):
@@ -25,7 +25,9 @@ class CreateParserTests(unittest.TestCase):
         self.assertFalse(tree.root_node.has_error)
         function = tree.root_node.named_children[0]
         self.assertEqual(function.type, "function_definition")
-        self.assertEqual(function.child_by_field_name("name").text, b"greet")
+        name_node = function.child_by_field_name("name")
+        assert name_node is not None, "Expected a function name node"
+        self.assertEqual(name_node.text, b"greet")
 
     def test_parser_reports_invalid_syntax_and_can_be_reused(self):
         """The same parser flags invalid syntax and then parses valid code."""
@@ -119,6 +121,41 @@ class ReadSourceTests(unittest.TestCase):
 
         with self.assertRaises(FileNotFoundError):
             read_source(path)
+
+
+class NodeTextTests(unittest.TestCase):
+    def test_extracts_function_name(self):
+        """The name node produces only the function name."""
+        source = b"def greet():\n    return 'hello'\n"
+        parser = create_parser()
+
+        tree = parser.parse(source)
+        function_node = tree.root_node.named_children[0]
+        name_node = function_node.child_by_field_name("name")
+
+        assert name_node is not None, "Expected a function name node"
+
+        result = node_text(name_node, source)
+
+        self.assertEqual(result, "greet")
+
+    def test_extracts_unicode_text_using_byte_offsets(self):
+        """Extraction remains correct when preceding text is multibyte."""
+        source = 'message = "café"; other = "ciao 👋"\n'.encode("utf-8")
+        parser = create_parser()
+
+        tree = parser.parse(source)
+
+        # The second statement is: other = "ciao 👋"
+        second_statement = tree.root_node.named_children[1]
+        assignment_node = second_statement.named_children[0]
+        value_node = assignment_node.child_by_field_name("right")
+
+        assert value_node is not None, "Expected an assignment value node"
+
+        result = node_text(value_node, source)
+
+        self.assertEqual(result, '"ciao 👋"')
 
 
 if __name__ == "__main__":

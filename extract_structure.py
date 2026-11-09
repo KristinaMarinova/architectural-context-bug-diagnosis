@@ -5,7 +5,7 @@ import tokenize
 from pathlib import Path
 
 import tree_sitter_python
-from tree_sitter import Language, Parser
+from tree_sitter import Language, Node, Parser
 
 
 EXCLUDED_DIRECTORIES = {
@@ -87,6 +87,20 @@ def read_source(path: Path) -> bytes:
     text = raw_bytes.decode(encoding)
 
     return text.encode("utf-8")
+
+
+def node_text(node: Node, source: bytes) -> str:
+    """Return the source text represented by a Tree-sitter node.
+
+    Args:
+        node (Node): Syntax-tree node whose text should be extracted.
+        source (bytes): The exact UTF-8 bytes used to parse the tree.
+
+    Returns:
+        str: Decoded source text between the node's byte offsets.
+    """
+    return source[node.start_byte:node.end_byte].decode("utf-8")
+
 
 def extract_structure(source_folder: Path) -> dict:
     pass
