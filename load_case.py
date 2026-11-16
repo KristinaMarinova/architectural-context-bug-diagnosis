@@ -2,17 +2,14 @@ from datasets import load_dataset
 from repo_snapshot import get_snapshot
 
 
+DATASET_REVISION = "78f471bf655a3137b2e8a75af1501690ec009ec3"
+
+
 def load_case():
-    cases = load_dataset("SWE-bench/SWE-bench_Verified", split="test")
+    cases = load_dataset("SWE-bench/SWE-bench_Verified", revision=DATASET_REVISION, split="test")
     case = cases[0]
-
-    repo = case["repo"]
-    commitToLoad = case["base_commit"]
-    issue = case["problem_statement"]
-
-    sourceFolder = get_snapshot(repo, commitToLoad)
-
-    return issue, sourceFolder
+    source_folder = get_snapshot(case["repo"], case["base_commit"])
+    return case["problem_statement"], source_folder
 
 
 if __name__ == "__main__":
