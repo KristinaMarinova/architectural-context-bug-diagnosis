@@ -29,6 +29,15 @@ AGENT_SETTINGS = {
 
 class BaselineModel(LitellmResponseModel):
     def _prepare_messages_for_api(self, messages):
+        """Prepare message items and normalize the async field for the API.
+
+        Args:
+            messages (list[dict]): Conversation messages passed to the parent model.
+
+        Returns:
+            list[dict]: Prepared API items with async_ removed and its non-null
+            value used for async when that field is not already present.
+        """
         items = super()._prepare_messages_for_api(messages)
 
         # Rename LiteLLM's "async_" field to "async" before sending the request to OpenAI.
@@ -41,6 +50,15 @@ class BaselineModel(LitellmResponseModel):
 
 
 def run_log_path(source_folder, condition):
+    """Create the runs directory and construct a timestamped log path.
+
+    Args:
+        source_folder (Path): Repository snapshot whose name identifies the run.
+        condition (str): Experiment condition included in the log filename.
+
+    Returns:
+        Path: JSON log path containing the snapshot name, condition, and timestamp.
+    """
     runs_folder = Path(__file__).parent / "runs"
     runs_folder.mkdir(exist_ok=True)
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
@@ -48,7 +66,20 @@ def run_log_path(source_folder, condition):
 
 
 def run_diagnosis(prompt, source_folder, condition):
-    """Start one fresh agent and read-only sandbox, and save its trajectory."""
+    """Run a fresh debugging agent and save its diagnosis trajectory.
+
+    Mount the snapshot read-only in Docker and use the configured model and
+    agent limits. Save elapsed time and print estimated cost after agent.run,
+    including when that call raises an exception.
+
+    Args:
+        prompt (str): Bug report and any additional repository overview.
+        source_folder (Path): Local repository snapshot mounted inside Docker.
+        condition (str): Experiment condition used to identify the run log.
+
+    Returns:
+        dict: Agent result containing the exit status and any submitted diagnosis.
+    """
 
     log = run_log_path(source_folder, condition)
     print(f"Saving the {condition} run to {log}", flush=True)
@@ -86,6 +117,18 @@ def run_diagnosis(prompt, source_folder, condition):
 
 
 def main():
+    """Run the pilot diagnosis with an optional dependency tree.
+
+    Read the optional --tree text file and append it to the loaded bug report.
+    Run the selected condition and print its diagnosis or termination status.
+
+    Returns:
+        None: Results are logged and the outcome is printed.
+
+    Raises:
+        SystemExit: If command-line arguments are invalid.
+        OSError: If the supplied tree file cannot be read.
+    """
     parser = argparse.ArgumentParser()
     parser.add_argument("--tree", type=Path)
     tree_path = parser.parse_args().tree

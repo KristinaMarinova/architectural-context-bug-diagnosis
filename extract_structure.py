@@ -164,7 +164,14 @@ def extract_imports(root_node: Node, source: bytes) -> list[dict]:
     imports = []
 
     def visit(node: Node) -> None:
-        """Visit syntax nodes and record each import statement."""
+        """Visit syntax nodes and append import records to the shared list.
+
+        Args:
+            node (Node): Current syntax-tree node to inspect recursively.
+
+        Returns:
+            None: Collected imports are appended to the enclosing imports list.
+        """
         if node.type in {"import_statement", "import_from_statement"}:
             module = None
             relative_level = 0
@@ -217,7 +224,15 @@ def extract_definitions(root_node: Node, source: bytes) -> list[dict]:
     definitions = []
 
     def visit(node: Node, scope: tuple[str, ...]) -> None:
-        """Visit a node and its children, tracking enclosing definitions."""
+        """Visit syntax nodes and record definitions with their enclosing scope.
+
+        Args:
+            node (Node): Current syntax-tree node to inspect recursively.
+            scope (tuple[str, ...]): Names of the enclosing classes and functions.
+
+        Returns:
+            None: Records are appended to the enclosing definitions list.
+        """
         child_scope = scope
 
         if node.type in {"class_definition", "function_definition"}:
@@ -253,7 +268,23 @@ def extract_definitions(root_node: Node, source: bytes) -> list[dict]:
 
 
 def extract_file(path: Path, source_folder: Path, parser: Parser) -> dict:
-    """collect definitions and imports from one repository file."""
+    """Extract definitions and imports from one repository file.
+
+    Args:
+        path (Path): Python source file to analyze.
+        source_folder (Path): Repository root used to make the file path relative.
+        parser (Parser): Reusable Tree-sitter parser configured for Python.
+
+    Returns:
+        dict: Relative POSIX path, definitions, imports, and a flag indicating
+        whether Tree-sitter detected syntax errors.
+
+    Raises:
+        OSError: If the source file cannot be read.
+        SyntaxError: If its encoding declaration is invalid.
+        UnicodeError: If decoding or encoding fails.
+        ValueError: If path is not relative to source_folder.
+    """
     source = read_source(path)
     root = parser.parse(source).root_node
 
@@ -313,6 +344,18 @@ def extract_structure(source_folder: Path) -> dict:
 
 
 def main():
+    """Extract repository structure and save it as JSON from the command line.
+
+    Read the source_folder and output positional arguments, create the output
+    parent directory if needed, and print the saved file's location.
+
+    Returns:
+        None: The extracted structure is written to the output file.
+
+    Raises:
+        SystemExit: If command-line arguments or the source directory are invalid.
+        OSError: If the output directory or file cannot be written.
+    """
     parser = argparse.ArgumentParser()
     parser.add_argument("source_folder", type=Path)
     parser.add_argument("output", type=Path)

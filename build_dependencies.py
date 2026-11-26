@@ -4,6 +4,17 @@ from pathlib import Path
 
 
 def create_module_to_path_dictionary(files):
+    """Associate Python module names with repository file paths.
+
+    Convert path separators to dots and map package __init__.py files to
+    their enclosing package names.
+
+    Args:
+        files (list[dict]): Extracted file records with repository-relative paths.
+
+    Returns:
+        dict[str, str]: Module names mapped to their relative file paths.
+    """
     module_to_path = {}
 
     for file_record in files:
@@ -21,6 +32,21 @@ def create_module_to_path_dictionary(files):
 
 
 def resolve_import(import_record, package, module_to_path):
+    """Resolve an import record to known files in the repository.
+
+    Use the containing package to resolve relative imports. For from imports,
+    prefer a matching submodule and otherwise use the source module's file.
+
+    Args:
+        import_record (dict): Extracted import kind, module, relative level,
+            and imported names.
+        package (str): Dotted name of the package containing the importing file.
+        module_to_path (dict[str, str]): Known modules and their file paths.
+
+    Returns:
+        set[str]: Matching repository-relative paths. Imports without a match
+        or with invalid relative resolution contribute no paths.
+    """
     imported_paths = set()
 
     # Example: import astropy.modeling.core
@@ -52,6 +78,15 @@ def resolve_import(import_record, package, module_to_path):
 
 
 def build_dependency_map(files):
+    """Build direct file dependencies from extracted Python imports.
+
+    Args:
+        files (list[dict]): Extracted file records containing paths and imports.
+
+    Returns:
+        dict[str, list[str]]: Each file mapped to sorted, unique imported file
+        paths, excluding links to itself. Files without matches have empty lists.
+    """
     module_to_path = create_module_to_path_dictionary(files)
     dependencies = {}
 
@@ -72,6 +107,18 @@ def build_dependency_map(files):
 
 
 def main():
+    """Build the Astropy dependency map from the saved structure JSON.
+
+    Read runs/astropy-structure.json relative to this script and write the
+    map to runs/astropy-dependencies.json.
+
+    Returns:
+        None: The dependency map is written to disk.
+
+    Raises:
+        OSError: If the input file cannot be read or the output cannot be written.
+        json.JSONDecodeError: If the input is not valid JSON.
+    """
     runs = Path(__file__).resolve().parent / "runs"
 
     structure = json.loads((runs / "astropy-structure.json").read_text(encoding="utf-8"))
