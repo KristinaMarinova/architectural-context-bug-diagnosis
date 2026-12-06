@@ -1,6 +1,10 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
-from build_dependencies import build_dependency_map
+from src.maps.build_dependencies import build_dependency_map, main
 
 
 class BuildDependencyMapTests(unittest.TestCase):
@@ -29,3 +33,20 @@ class BuildDependencyMapTests(unittest.TestCase):
         dependencies = build_dependency_map(files)
 
         self.assertEqual(dependencies[source], [target])
+
+    def test_cli_builds_map_for_supplied_case_in_a_new_directory(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            folder = Path(temporary_directory)
+            structure = folder / "structure.json"
+            output = folder / "example__project-2/maps/dependencies.json"
+            structure.write_text(json.dumps({"files": [
+                {"path": "caller.py", "imports": [{
+                    "kind": "import", "names": [{"name": "helper", "alias": None}],
+                }]},
+                {"path": "helper.py", "imports": []},
+            ]}))
+            with patch("sys.argv", ["src.maps.build_dependencies", str(structure), str(output)]):
+                main()
+            self.assertEqual(json.loads(output.read_text()), {
+                "caller.py": ["helper.py"], "helper.py": [],
+            })

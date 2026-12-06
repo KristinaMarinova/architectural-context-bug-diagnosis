@@ -1,6 +1,6 @@
 import unittest
 
-from render_dependency_tree import render_tree
+from src.maps.render_dependency_tree import render_tree
 
 
 class RenderDependencyTreeTests(unittest.TestCase):

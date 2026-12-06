@@ -20,8 +20,16 @@ after each call. Both had read-only Bash access to Astropy commit
 The log copies replace local paths and provider identifiers, and remove billing
 metadata and opaque encrypted state. Prompts, commands, results, diagnoses,
 settings, timing, and estimated costs are preserved. Each log's `_sanitization`
-section records the changes and source filename; originals remain in the local,
-Git-ignored `runs/` directory. These copies are for review, not API replay.
+section records the changes and historical source filename. Current shared
+review copies follow the case-based layout:
+
+- [Baseline review log](../../../runs/astropy__astropy-12907/diagnoses/baseline/run-1.json).
+- [With-tree review log](../../../runs/astropy__astropy-12907/diagnoses/with-tree/run-1.json).
+
+The frozen sanitized copies in this directory and their recorded source hashes
+remain unchanged. Raw originals were removed after verification; the hashes
+identify the files before cleaning. Use sanitized logs for evaluation and
+analysis, not API replay.
 
 The current runner starts each experiment with fresh messages and mounts only
 the Astropy snapshot. These documents are outside that mount. Keep the run logs

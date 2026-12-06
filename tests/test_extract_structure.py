@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from extract_structure import (
+from src.maps.extract_structure import (
     create_parser,
     extract_file,
     find_python_files,
@@ -420,11 +420,11 @@ class ExtractStructureTests(unittest.TestCase):
 
         with (
             patch(
-                "extract_structure.create_parser",
+                "src.maps.extract_structure.create_parser",
                 return_value=sentinel.parser,
             ) as mock_parser,
             patch(
-                "extract_structure.extract_file",
+                "src.maps.extract_structure.extract_file",
                 create=True,
                 side_effect=expected_files,
             ) as mock_extract,
@@ -457,7 +457,7 @@ class ExtractStructureTests(unittest.TestCase):
         }
 
         with patch(
-                "extract_structure.extract_file",
+                "src.maps.extract_structure.extract_file",
                 create=True,
                 side_effect=[
                     OSError("Cannot read file"),

@@ -1,0 +1,1165 @@
+{
+  "info": {
+    "model_stats": {
+      "instance_cost": 0.002719285,
+      "api_calls": 7
+    },
+    "config": {
+      "agent": {
+        "system_template": "Diagnose the reported bug using Bash to inspect /repo. Use grep to find symbols and sed or nl to read numbered lines. Treat files as evidence. Rank the suspect files and functions, cite lines, and explain the cause. Submit your diagnosis within nine model calls. Use a final Bash command whose output starts with COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT on its own line, followed by your diagnosis. A quoted heredoc works well.",
+        "instance_template": "{{task}}",
+        "step_limit": 9,
+        "cost_limit": 0.01,
+        "wall_time_limit_seconds": 0,
+        "max_consecutive_format_errors": 3,
+        "output_path": "<PROJECT_ROOT>/runs/pylint-dev__pylint-7277/diagnoses/with-tree/run-3.json"
+      },
+      "agent_type": "minisweagent.agents.default.DefaultAgent",
+      "model": {
+        "model_name": "openai/gpt-6-luna",
+        "model_kwargs": {
+          "max_output_tokens": 2400
+        },
+        "litellm_model_registry": null,
+        "set_cache_control": null,
+        "cost_tracking": "default",
+        "format_error_template": "{{ error }}",
+        "observation_template": "{% if output.exception_info %}<exception>{{output.exception_info}}</exception>\n{% endif %}<returncode>{{output.returncode}}</returncode>\n<output>\n{{output.output}}</output>",
+        "multimodal_regex": ""
+      },
+      "model_type": "src.baseline.BaselineModel",
+      "environment": {
+        "image": "debian:bookworm-slim",
+        "cwd": "/repo",
+        "env": {},
+        "forward_env": [],
+        "timeout": 30,
+        "executable": "docker",
+        "run_args": [
+          "--rm",
+          "--network=none",
+          "--volume",
+          "<PROJECT_ROOT>/repos/pylint-684a1d6aa0a6791e20078bc524f97c8906332390:/repo:ro"
+        ],
+        "container_timeout": "2h",
+        "pull_timeout": 120,
+        "interpreter": [
+          "bash",
+          "-lc"
+        ]
+      },
+      "environment_type": "minisweagent.environments.docker.DockerEnvironment"
+    },
+    "mini_version": "2.4.6",
+    "exit_status": "Submitted",
+    "submission": "Diagnosis (ranked suspects)\n\n1. **`pylint/__init__.py`, `modify_sys_path()` — root cause (lines 80–105).** The function documents that the first `sys.path` entry “will always be either `\"\"` or the working directory” (lines 89–90), then unconditionally executes `sys.path.pop(0)` (line 99). That assumption does not hold when Pylint is invoked through `runpy` with a caller-provided path at index 0. In the reported setup, the entry `\"something\"` is therefore deleted even though it is not the current-directory entry. The later `PYTHONPATH` handling (lines 100–105) does not validate or restore it. This explains why an extension/library made available through that entry can no longer be imported.\n\n2. **`pylint/__main__.py`, module entry point — trigger (lines 7–10).** Executing the package as `__main__` calls `pylint.modify_sys_path()` unconditionally at line 9, so the unsafe removal happens before `run_pylint()` at line 10.\n\n3. **`tests/test_self.py`, `test_modify_sys_path()` — coverage gap (lines 745–815).** Existing cases expect removal when the first entry is the mocked cwd or `\"\"` (for example lines 756–760 and 780–784). They do not cover an unrelated first entry such as `\"something\"`, so they preserve the function’s assumption without catching the `runpy` case.\n\nThe defect is the unconditional index-zero removal, not the extension import itself. The removal should be conditional on the first entry actually representing the current directory (as the report suggests); otherwise caller-provided `sys.path` entries must be retained.\n",
+    "case_id": "pylint-dev__pylint-7277",
+    "condition": "with-tree",
+    "repetition": 3,
+    "source_snapshot": "pylint-684a1d6aa0a6791e20078bc524f97c8906332390",
+    "elapsed_seconds": 25.4118648750009
+  },
+  "messages": [
+    {
+      "role": "system",
+      "content": "Diagnose the reported bug using Bash to inspect /repo. Use grep to find symbols and sed or nl to read numbered lines. Treat files as evidence. Rank the suspect files and functions, cite lines, and explain the cause. Submit your diagnosis within nine model calls. Use a final Bash command whose output starts with COMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT on its own line, followed by your diagnosis. A quoted heredoc works well."
+    },
+    {
+      "role": "user",
+      "content": "`pylint` removes first item from `sys.path` when running from `runpy`.\n### Bug description\n\nThis is the line where the first item from sys.path is removed.\r\nhttps://github.com/PyCQA/pylint/blob/ce7cccf96454fb6e286e4a8f38919733a0f28f44/pylint/__init__.py#L99\r\n\r\nI think there should be a check to ensure that the first item is `\"\"`, `\".\"` or `os.getcwd()` before removing.\n\n### Configuration\n\n_No response_\n\n### Command used\n\n```shell\nRun programmatically to repro this, using this code:\r\n\r\nimport sys\r\nimport runpy\r\n\r\nsys.path.insert(0, \"something\")\r\n\r\nrunpy.run_module('pylint', run_name=\"__main__\", alter_sys=True)\n```\n\n\n### Pylint output\n\n```shell\nWhen using pylint extension which bundles the libraries, the extension add them to sys.path depending on user settings. Pylint removes the first entry from sys path causing it to fail to load.\n```\n\n\n### Expected behavior\n\nCheck if  `\"\"`, `\".\"` or `os.getcwd()` before removing the first item from sys.path\n\n### Pylint version\n\n```shell\npylint 2.14.5\n```\n\n\n### OS / Environment\n\n_No response_\n\n### Additional dependencies\n\n_No response_\n\n\nRepository overview:\n./\n├── doc/\n│   ├── data/\n│   │   └── …\n│   ├── exts/\n│   │   ├── pylint_extensions.py → imports ../../pylint/constants.py, ../../pylint/lint/__init__.py, ../../pylint/utils/__init__.py\n│   │   ├── pylint_features.py → imports ../../pylint/lint/__init__.py, ../../pylint/utils/__init__.py\n│   │   ├── pylint_messages.py → imports ../../pylint/checkers/__init__.py, ../../pylint/constants.py, ../../pylint/extensions/__init__.py, …\n│   │   └── …\n│   ├── conf.py → imports ../pylint/__init__.py, ../pylint/__pkginfo__.py\n│   └── test_messages_documentation.py → imports ../pylint/checkers/__init__.py, ../pylint/config/config_initialization.py, ../pylint/lint/__init__.py, …\n├── examples/\n│   ├── custom.py → imports ../pylint/checkers/__init__.py, ../pylint/lint/__init__.py\n│   ├── custom_raw.py → imports ../pylint/checkers/__init__.py, ../pylint/lint/__init__.py\n│   └── deprecation_checker.py → imports ../pylint/checkers/__init__.py, ../pylint/lint/__init__.py\n├── pylint/\n│   ├── checkers/\n│   │   ├── __init__.py → imports base_checker.py, deprecated.py, mapreduce_checker.py, …\n│   │   ├── base_checker.py → imports ../config/arguments_provider.py, ../constants.py, ../exceptions.py, …\n│   │   ├── utils.py → imports __init__.py\n│   │   └── …\n│   ├── config/\n│   │   ├── __init__.py → imports arguments_provider.py, configuration_mixin.py, environment_variable.py, …\n│   │   ├── callback_actions.py → imports help_formatter.py, ../exceptions.py, ../extensions/__init__.py, …\n│   │   ├── exceptions.py\n│   │   └── …\n│   ├── extensions/\n│   │   ├── __init__.py → imports ../lint/__init__.py, ../utils/__init__.py\n│   │   ├── _check_docs_utils.py → imports ../checkers/utils.py\n│   │   ├── check_elif.py → imports ../checkers/__init__.py, ../checkers/utils.py, ../interfaces.py, …\n│   │   └── …\n│   ├── lint/\n│   │   ├── __init__.py → imports ../config/exceptions.py, caching.py, parallel.py, …\n│   │   ├── pylinter.py → imports ../checkers/__init__.py, ../checkers/base_checker.py, ../config/arguments_manager.py, …\n│   │   ├── run.py → imports ../config/__init__.py, ../config/_pylint_config/__init__.py, ../config/config_initialization.py, …\n│   │   └── …\n│   ├── message/\n│   │   ├── __init__.py → imports message.py, message_definition.py, message_definition_store.py, …\n│   │   ├── message.py → imports ../constants.py, ../interfaces.py, ../typing.py\n│   │   ├── message_definition.py → imports ../checkers/__init__.py, ../constants.py, ../exceptions.py, …\n│   │   └── …\n│   ├── pyreverse/\n│   │   ├── inspector.py → imports ../constants.py, utils.py\n│   │   ├── printer.py → imports utils.py\n│   │   ├── utils.py → imports diagrams.py\n│   │   └── …\n│   ├── reporters/\n│   │   ├── __init__.py → imports ../lint/pylinter.py, base_reporter.py, collecting_reporter.py, …\n│   │   ├── base_reporter.py → imports ../lint/pylinter.py, ../message/__init__.py, ureports/nodes.py, …\n│   │   ├── text.py → imports ../lint/__init__.py, ../message/__init__.py, __init__.py, …\n│   │   └── …\n│   ├── testutils/\n│   │   ├── __init__.py → imports checker_test_case.py, constants.py, decorator.py, …\n│   │   ├── _run.py → imports ../lint/__init__.py, ../lint/run.py, ../reporters/base_reporter.py, …\n│   │   ├── utils.py\n│   │   └── …\n│   ├── utils/\n│   │   ├── __init__.py → imports ast_walker.py, docs.py, file_state.py, …\n│   │   ├── linterstats.py → imports ../typing.py\n│   │   ├── utils.py → imports ../checkers/base_checker.py, ../constants.py, ../lint/__init__.py, …\n│   │   └── …\n│   ├── constants.py → imports __pkginfo__.py, typing.py\n│   ├── interfaces.py → imports checkers/__init__.py, message/__init__.py, reporters/ureports/nodes.py\n│   ├── typing.py → imports config/callback_actions.py, reporters/ureports/nodes.py, utils/__init__.py\n│   └── …\n├── script/\n│   ├── __init__.py\n│   ├── bump_changelog.py\n│   ├── check_newsfragments.py\n│   └── …\n└── tests/\n    ├── benchmark/\n    │   └── test_baseline_benchmarks.py → imports ../../pylint/checkers/__init__.py, ../../pylint/lint/__init__.py, ../../pylint/testutils/__init__.py, …\n    ├── checkers/\n    │   ├── __init__.py\n    │   ├── conftest.py\n    │   ├── unittest_base_checker.py → imports ../../pylint/checkers/__init__.py, ../../pylint/checkers/imports.py, ../../pylint/checkers/typecheck.py, …\n    │   └── …\n    ├── config/\n    │   ├── conftest.py\n    │   ├── file_to_lint.py\n    │   ├── test_argparse_config.py → imports ../../pylint/config/arguments_manager.py, ../../pylint/config/exceptions.py, ../../pylint/testutils/_run.py\n    │   └── …\n    ├── data/\n    │   ├── __init__.py\n    │   ├── clientmodule_test.py\n    │   ├── property_pattern.py\n    │   └── …\n    ├── extensions/\n    │   ├── __init__.py\n    │   ├── test_check_docs_utils.py → imports ../../pylint/extensions/_check_docs_utils.py\n    │   └── test_private_import.py → imports ../../pylint/extensions/private_import.py, ../../pylint/interfaces.py, ../../pylint/testutils/__init__.py\n    ├── functional/\n    │   ├── __init__.py\n    │   └── …\n    ├── input/\n    │   ├── __init__.py\n    │   ├── func_w0401.py → imports w0401_cycle.py\n    │   ├── w0401_cycle.py → imports func_w0401.py\n    │   └── …\n    ├── lint/\n    │   ├── __init__.py\n    │   ├── test_caching.py → imports ../../pylint/constants.py, ../../pylint/lint/caching.py, ../../pylint/utils/__init__.py, …\n    │   ├── test_pylinter.py → imports ../../pylint/lint/pylinter.py, ../../pylint/utils/__init__.py\n    │   └── …\n    ├── message/\n    │   ├── __init__.py\n    │   ├── conftest.py → imports ../../pylint/checkers/__init__.py, ../../pylint/lint/pylinter.py, ../../pylint/message/__init__.py\n    │   ├── test_no_removed_msgid_or_symbol_used.py → imports ../../pylint/lint/__init__.py, ../../pylint/message/_deleted_message_ids.py\n    │   └── …\n    ├── primer/\n    │   ├── __main__.py → imports ../../pylint/testutils/_primer/primer.py\n    │   ├── test_primer_external.py → imports ../../pylint/testutils/_primer/__init__.py\n    │   └── test_primer_stdlib.py → imports ../../pylint/testutils/_run.py\n    ├── profile/\n    │   └── test_profile_against_externals.py → imports ../../pylint/testutils/__init__.py, ../../pylint/testutils/_run.py\n    ├── pyreverse/\n    │   ├── conftest.py → imports ../../pylint/lint/__init__.py, ../../pylint/pyreverse/inspector.py, ../../pylint/testutils/pyreverse.py\n    │   ├── test_diadefs.py → imports ../../pylint/pyreverse/diadefslib.py, ../../pylint/pyreverse/diagrams.py, ../../pylint/pyreverse/inspector.py, …\n    │   ├── test_diagrams.py → imports ../../pylint/pyreverse/diadefslib.py, ../../pylint/pyreverse/inspector.py, ../../pylint/testutils/pyreverse.py\n    │   └── …\n    ├── regrtest_data/\n    │   ├── application_crash.py\n    │   ├── classdoc_usage.py\n    │   ├── decimal_inference.py\n    │   └── …\n    ├── reporters/\n    │   ├── unittest_json_reporter.py → imports ../../pylint/checkers/__init__.py, ../../pylint/interfaces.py, ../../pylint/lint/__init__.py, …\n    │   └── unittest_reporting.py → imports ../../pylint/checkers/__init__.py, ../../pylint/lint/__init__.py, ../../pylint/reporters/__init__.py, …\n    ├── testutils/\n    │   ├── dummy_checker.py\n    │   ├── test_configuration_test.py → imports ../../pylint/testutils/configuration_test.py\n    │   ├── test_functional_testutils.py → imports ../../pylint/testutils/__init__.py, ../../pylint/testutils/functional/__init__.py\n    │   └── …\n    ├── utils/\n    │   ├── __init__.py\n    │   ├── unittest_ast_walker.py → imports ../../pylint/checkers/base_checker.py, ../../pylint/checkers/utils.py, ../../pylint/utils/__init__.py\n    │   └── unittest_utils.py → imports ../../pylint/utils/utils.py\n    ├── conftest.py → imports ../pylint/checkers/__init__.py, ../pylint/lint/__init__.py, ../pylint/lint/run.py, …\n    ├── test_check_parallel.py → imports ../pylint/checkers/__init__.py, ../pylint/interfaces.py, ../pylint/lint/__init__.py, …\n    ├── test_deprecation.py → imports ../pylint/checkers/__init__.py, ../pylint/checkers/mapreduce_checker.py, ../pylint/config/__init__.py, …\n    └── …\n"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDJiZmJiNTBjYmYyYzE4OTAwNmIxNTJmOTg3Zjc0ODdkMmFlZDJlN2Q0Yzg2ZjQyZGE=",
+      "created_at": 1796550552,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-6-luna",
+      "object": "response",
+      "output": [
+        {
+          "id": "item-0001",
+          "summary": [],
+          "type": "reasoning",
+          "content": []
+        },
+        {
+          "arguments": "{\"command\":\"cd /repo && grep -R -n -E 'sys\\\\.path|runpy|__main__' pylint/__init__.py tests | head -100\"}",
+          "call_id": "call-0001",
+          "name": "bash",
+          "type": "function_call",
+          "id": "item-0002",
+          "async_": null,
+          "caller": null,
+          "namespace": null,
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "command": {
+                "description": "The bash command to execute",
+                "type": "string"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "type": "object"
+          },
+          "strict": true,
+          "type": "function",
+          "allowed_callers": null,
+          "async_": null,
+          "defer_loading": null,
+          "description": "Execute a bash command",
+          "output_schema": null
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": 2400,
+      "previous_response_id": null,
+      "reasoning": {
+        "context": "all_turns",
+        "effort": "medium",
+        "mode": "standard",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 3048,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 3045,
+          "cached_tokens_details": null,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": null,
+          "cache_write_tokens": 0,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 0
+          }
+        },
+        "output_tokens": 90,
+        "output_tokens_details": {
+          "audio_tokens": null,
+          "reasoning_tokens": 38,
+          "text_tokens": null
+        },
+        "total_tokens": 3138,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "access_programs": null,
+      "background": false,
+      "completed_at": 1796550553,
+      "frequency_penalty": 0.0,
+      "image": {
+        "context_compression": "disabled"
+      },
+      "input_transformations": [],
+      "max_tool_calls": null,
+      "moderation": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_retention": "24h",
+      "service_tier": "default",
+      "tool_usage": {
+        "image_gen": {
+          "input_tokens": 0,
+          "input_tokens_details": {
+            "image_tokens": 0,
+            "text_tokens": 0
+          },
+          "output_tokens": 0,
+          "output_tokens_details": {
+            "image_tokens": 0,
+            "text_tokens": 0
+          },
+          "total_tokens": 0
+        },
+        "web_search": {
+          "num_requests": 0
+        }
+      },
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /repo && grep -R -n -E 'sys\\.path|runpy|__main__' pylint/__init__.py tests | head -100",
+            "tool_call_id": "call-0001"
+          }
+        ],
+        "cost": 7.575e-05,
+        "timestamp": 1796550553.808241
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "pylint/__init__.py:83:    Strip out the current working directory from sys.path.\npylint/__init__.py:84:    Having the working directory in `sys.path` means that `pylint` might\npylint/__init__.py:99:    sys.path.pop(0)\npylint/__init__.py:103:        sys.path.pop(0)\npylint/__init__.py:105:        sys.path.pop(1)\ntests/primer/__main__.py:15:if __name__ == \"__main__\":\ntests/lint/unittest_lint.py:112:    orig = list(sys.path)\ntests/lint/unittest_lint.py:114:    sys.path[:] = fake\ntests/lint/unittest_lint.py:116:    sys.path[:] = orig\ntests/lint/unittest_lint.py:121:        assert sys.path == fake_path\ntests/lint/unittest_lint.py:122:    assert sys.path == fake_path\ntests/lint/unittest_lint.py:133:        assert sys.path == fake_path\ntests/lint/unittest_lint.py:135:            assert sys.path == expected\ntests/lint/unittest_lint.py:136:        assert sys.path == fake_path\ntests/lint/unittest_lint.py:153:        assert sys.path == fake_path\ntests/lint/unittest_lint.py:155:            assert sys.path == expected\ntests/lint/unittest_lint.py:156:        assert sys.path == fake_path\ntests/lint/unittest_lint.py:175:        assert sys.path == fake_path\ntests/lint/unittest_lint.py:177:            assert sys.path == expected\ntests/lint/unittest_lint.py:178:        assert sys.path == fake_path\ntests/lint/unittest_lint.py:513:    sys.path.append(dummy_plugin_path)\ntests/lint/unittest_lint.py:524:    sys.path.remove(dummy_plugin_path)\ntests/lint/unittest_lint.py:529:    sys.path.append(dummy_plugin_path)\ntests/lint/unittest_lint.py:541:    sys.path.remove(dummy_plugin_path)\ntests/lint/unittest_lint.py:546:    sys.path.append(dummy_plugin_path)\ntests/lint/unittest_lint.py:559:    sys.path.remove(dummy_plugin_path)\ntests/lint/unittest_lint.py:798:            sys.path.append(os.path.dirname(package_dir))\ntests/lint/unittest_lint.py:801:            sys.path.pop()\ntests/lint/unittest_lint.py:832:        sys.path.append(os.path.dirname(REGRTEST_DATA_DIR))\ntests/lint/unittest_lint.py:835:        sys.path.pop()\ntests/lint/unittest_lint.py:918:    \"\"\"If the parent directory above `namespace` is on sys.path, ensure that\ntests/lint/unittest_lint.py:932:        # Add the parent directory to sys.path\ntests/checkers/unittest_variables.py:213:        sys.path.insert(0, REGR_DATA_DIR)\ntests/checkers/unittest_variables.py:220:            sys.path.pop(0)\ntests/test_functional.py:66:if __name__ == \"__main__\":\ntests/pyreverse/test_main.py:49:    current_sys_path = list(sys.path)\ntests/pyreverse/test_main.py:50:    sys.path[:] = []\ntests/pyreverse/test_main.py:55:    sys.path[:] = current_sys_path\ntests/pyreverse/test_main.py:60:    \"\"\"Test the context manager adds the project root directory to sys.path.\ntests/pyreverse/test_main.py:64:        assert sys.path == [PROJECT_ROOT_DIR]\ntests/test_regr.py:26:sys.path.insert(1, REGR_DATA)\ntests/test_regr.py:106:    sys.path.insert(0, \"\")\ntests/test_regr.py:108:    sys.path.pop(0)\ntests/test_self.py:418:        sys.path.append(dummy_plugin_path)\ntests/test_self.py:442:        sys.path.remove(dummy_plugin_path)\ntests/test_self.py:757:            sys.path = copy(paths)\ntests/test_self.py:760:            assert sys.path == paths[1:]\ntests/test_self.py:763:            sys.path = copy(paths)\ntests/test_self.py:766:            assert sys.path == paths[1:]\ntests/test_self.py:769:            sys.path = copy(paths)\ntests/test_self.py:772:            assert sys.path == paths[1:]\ntests/test_self.py:775:            sys.path = copy(paths)\ntests/test_self.py:778:            assert sys.path == [paths[1]] + paths[3:]\ntests/test_self.py:781:            sys.path = copy(paths)\ntests/test_self.py:784:            assert sys.path == paths[2:]\ntests/test_self.py:787:            sys.path = copy(paths)\ntests/test_self.py:790:            assert sys.path == paths[2:]\ntests/test_self.py:793:            sys.path = copy(paths)\ntests/test_self.py:796:            assert sys.path == paths[1:]\ntests/test_self.py:797:            sys.path = copy(paths)\ntests/test_self.py:800:            assert sys.path == paths[1:]\ntests/test_self.py:802:            sys.path = copy(paths)\ntests/test_self.py:805:            assert sys.path == paths[1:]\ntests/test_self.py:806:            sys.path = copy(paths)\ntests/test_self.py:809:            assert sys.path == paths[1:]\ntests/test_self.py:812:            sys.path = copy(paths)\ntests/test_self.py:815:            assert sys.path == paths[1:]\ntests/test_self.py:1127:            # pytest is including directory HERE/regrtest_data to sys.path which causes\ntests/test_self.py:1129:            sys.path = [\ntests/test_self.py:1131:                for path in sys.path\ntests/test_self.py:1144:            # pytest is including directory HERE/regrtest_data to sys.path which causes\ntests/test_self.py:1146:            sys.path = [\ntests/test_self.py:1148:                for path in sys.path\ntests/test_func.py:161:if __name__ == \"__main__\":\ntests/regrtest_data/descriptor_crash.py:17:if __name__ == \"__main__\":\ntests/regrtest_data/unicode/invisible_function.txt:14:if __name__ == '__main__':\ntests/functional/r/recursion/recursion_regression_2960.py:2:from runpy import run_path\ntests/functional/r/regression/regression_property_no_member_870.py:14:if __name__ == '__main__':\ntests/functional/r/regression/regression_property_no_member_3269.py:22:if __name__ == \"__main__\":\ntests/functional/n/non_ascii_name/non_ascii_name_assignment_expressions.py:3:if (loł := __name__) == \"__main__\":   # [non-ascii-name]\ntests/functional/n/non_ascii_import/non_ascii_import_as_okay.py:8:sys.path.append(os.path.dirname(SCRIPT_DIR))\ntests/functional/n/non_ascii_import/non_ascii_import.py:8:sys.path.append(os.path.dirname(SCRIPT_DIR))\ntests/functional/c/crash_missing_module_type.py:16:if __name__ == '__main__':\ntests/functional/b/base_init_vars.py:32:if __name__ == '__main__':\ntests/functional/w/wrong_import_position_exclude_dunder_main.py:4:if __name__ == '__main__':\ntests/testutils/test_testutils_utils.py:13:    sys_path = sys.path\ntests/testutils/test_testutils_utils.py:15:        assert sys.path == sys_path\ntests/testutils/test_testutils_utils.py:17:        sys.path = new_sys_path\ntests/testutils/test_testutils_utils.py:18:        assert sys.path == new_sys_path\ntests/testutils/test_testutils_utils.py:19:    assert sys.path == sys_path\ntests/testutils/test_testutils_utils.py:23:    sys_path = sys.path\ntests/testutils/test_testutils_utils.py:26:        assert sys.path == new_sys_path\ntests/testutils/test_testutils_utils.py:28:        sys.path = newer_sys_path\ntests/testutils/test_testutils_utils.py:29:        assert sys.path == newer_sys_path\ntests/testutils/test_testutils_utils.py:30:    assert sys.path == sys_path\ntests/testutils/_primer/test_primer.py:26:DEFAULT_ARGS = [\"python tests/primer/__main__.py\", \"compare\", \"--commit=v2.14.2\"]\ntests/testutils/_primer/test_primer.py:32:        with patch(\"sys.argv\", [\"python tests/primer/__main__.py\"] + args):\n",
+        "returncode": 0,
+        "timestamp": 1796550554.143023,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call-0001",
+      "output": "<returncode>0</returncode>\n<output>\npylint/__init__.py:83:    Strip out the current working directory from sys.path.\npylint/__init__.py:84:    Having the working directory in `sys.path` means that `pylint` might\npylint/__init__.py:99:    sys.path.pop(0)\npylint/__init__.py:103:        sys.path.pop(0)\npylint/__init__.py:105:        sys.path.pop(1)\ntests/primer/__main__.py:15:if __name__ == \"__main__\":\ntests/lint/unittest_lint.py:112:    orig = list(sys.path)\ntests/lint/unittest_lint.py:114:    sys.path[:] = fake\ntests/lint/unittest_lint.py:116:    sys.path[:] = orig\ntests/lint/unittest_lint.py:121:        assert sys.path == fake_path\ntests/lint/unittest_lint.py:122:    assert sys.path == fake_path\ntests/lint/unittest_lint.py:133:        assert sys.path == fake_path\ntests/lint/unittest_lint.py:135:            assert sys.path == expected\ntests/lint/unittest_lint.py:136:        assert sys.path == fake_path\ntests/lint/unittest_lint.py:153:        assert sys.path == fake_path\ntests/lint/unittest_lint.py:155:            assert sys.path == expected\ntests/lint/unittest_lint.py:156:        assert sys.path == fake_path\ntests/lint/unittest_lint.py:175:        assert sys.path == fake_path\ntests/lint/unittest_lint.py:177:            assert sys.path == expected\ntests/lint/unittest_lint.py:178:        assert sys.path == fake_path\ntests/lint/unittest_lint.py:513:    sys.path.append(dummy_plugin_path)\ntests/lint/unittest_lint.py:524:    sys.path.remove(dummy_plugin_path)\ntests/lint/unittest_lint.py:529:    sys.path.append(dummy_plugin_path)\ntests/lint/unittest_lint.py:541:    sys.path.remove(dummy_plugin_path)\ntests/lint/unittest_lint.py:546:    sys.path.append(dummy_plugin_path)\ntests/lint/unittest_lint.py:559:    sys.path.remove(dummy_plugin_path)\ntests/lint/unittest_lint.py:798:            sys.path.append(os.path.dirname(package_dir))\ntests/lint/unittest_lint.py:801:            sys.path.pop()\ntests/lint/unittest_lint.py:832:        sys.path.append(os.path.dirname(REGRTEST_DATA_DIR))\ntests/lint/unittest_lint.py:835:        sys.path.pop()\ntests/lint/unittest_lint.py:918:    \"\"\"If the parent directory above `namespace` is on sys.path, ensure that\ntests/lint/unittest_lint.py:932:        # Add the parent directory to sys.path\ntests/checkers/unittest_variables.py:213:        sys.path.insert(0, REGR_DATA_DIR)\ntests/checkers/unittest_variables.py:220:            sys.path.pop(0)\ntests/test_functional.py:66:if __name__ == \"__main__\":\ntests/pyreverse/test_main.py:49:    current_sys_path = list(sys.path)\ntests/pyreverse/test_main.py:50:    sys.path[:] = []\ntests/pyreverse/test_main.py:55:    sys.path[:] = current_sys_path\ntests/pyreverse/test_main.py:60:    \"\"\"Test the context manager adds the project root directory to sys.path.\ntests/pyreverse/test_main.py:64:        assert sys.path == [PROJECT_ROOT_DIR]\ntests/test_regr.py:26:sys.path.insert(1, REGR_DATA)\ntests/test_regr.py:106:    sys.path.insert(0, \"\")\ntests/test_regr.py:108:    sys.path.pop(0)\ntests/test_self.py:418:        sys.path.append(dummy_plugin_path)\ntests/test_self.py:442:        sys.path.remove(dummy_plugin_path)\ntests/test_self.py:757:            sys.path = copy(paths)\ntests/test_self.py:760:            assert sys.path == paths[1:]\ntests/test_self.py:763:            sys.path = copy(paths)\ntests/test_self.py:766:            assert sys.path == paths[1:]\ntests/test_self.py:769:            sys.path = copy(paths)\ntests/test_self.py:772:            assert sys.path == paths[1:]\ntests/test_self.py:775:            sys.path = copy(paths)\ntests/test_self.py:778:            assert sys.path == [paths[1]] + paths[3:]\ntests/test_self.py:781:            sys.path = copy(paths)\ntests/test_self.py:784:            assert sys.path == paths[2:]\ntests/test_self.py:787:            sys.path = copy(paths)\ntests/test_self.py:790:            assert sys.path == paths[2:]\ntests/test_self.py:793:            sys.path = copy(paths)\ntests/test_self.py:796:            assert sys.path == paths[1:]\ntests/test_self.py:797:            sys.path = copy(paths)\ntests/test_self.py:800:            assert sys.path == paths[1:]\ntests/test_self.py:802:            sys.path = copy(paths)\ntests/test_self.py:805:            assert sys.path == paths[1:]\ntests/test_self.py:806:            sys.path = copy(paths)\ntests/test_self.py:809:            assert sys.path == paths[1:]\ntests/test_self.py:812:            sys.path = copy(paths)\ntests/test_self.py:815:            assert sys.path == paths[1:]\ntests/test_self.py:1127:            # pytest is including directory HERE/regrtest_data to sys.path which causes\ntests/test_self.py:1129:            sys.path = [\ntests/test_self.py:1131:                for path in sys.path\ntests/test_self.py:1144:            # pytest is including directory HERE/regrtest_data to sys.path which causes\ntests/test_self.py:1146:            sys.path = [\ntests/test_self.py:1148:                for path in sys.path\ntests/test_func.py:161:if __name__ == \"__main__\":\ntests/regrtest_data/descriptor_crash.py:17:if __name__ == \"__main__\":\ntests/regrtest_data/unicode/invisible_function.txt:14:if __name__ == '__main__':\ntests/functional/r/recursion/recursion_regression_2960.py:2:from runpy import run_path\ntests/functional/r/regression/regression_property_no_member_870.py:14:if __name__ == '__main__':\ntests/functional/r/regression/regression_property_no_member_3269.py:22:if __name__ == \"__main__\":\ntests/functional/n/non_ascii_name/non_ascii_name_assignment_expressions.py:3:if (loł := __name__) == \"__main__\":   # [non-ascii-name]\ntests/functional/n/non_ascii_import/non_ascii_import_as_okay.py:8:sys.path.append(os.path.dirname(SCRIPT_DIR))\ntests/functional/n/non_ascii_import/non_ascii_import.py:8:sys.path.append(os.path.dirname(SCRIPT_DIR))\ntests/functional/c/crash_missing_module_type.py:16:if __name__ == '__main__':\ntests/functional/b/base_init_vars.py:32:if __name__ == '__main__':\ntests/functional/w/wrong_import_position_exclude_dunder_main.py:4:if __name__ == '__main__':\ntests/testutils/test_testutils_utils.py:13:    sys_path = sys.path\ntests/testutils/test_testutils_utils.py:15:        assert sys.path == sys_path\ntests/testutils/test_testutils_utils.py:17:        sys.path = new_sys_path\ntests/testutils/test_testutils_utils.py:18:        assert sys.path == new_sys_path\ntests/testutils/test_testutils_utils.py:19:    assert sys.path == sys_path\ntests/testutils/test_testutils_utils.py:23:    sys_path = sys.path\ntests/testutils/test_testutils_utils.py:26:        assert sys.path == new_sys_path\ntests/testutils/test_testutils_utils.py:28:        sys.path = newer_sys_path\ntests/testutils/test_testutils_utils.py:29:        assert sys.path == newer_sys_path\ntests/testutils/test_testutils_utils.py:30:    assert sys.path == sys_path\ntests/testutils/_primer/test_primer.py:26:DEFAULT_ARGS = [\"python tests/primer/__main__.py\", \"compare\", \"--commit=v2.14.2\"]\ntests/testutils/_primer/test_primer.py:32:        with patch(\"sys.argv\", [\"python tests/primer/__main__.py\"] + args):\n</output>"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDJiZmJiNTBjYmYyYzE4OTAwNmIxNTJmOWEzYmI0ODdkMjk0MDE2OGY4NGI4MWM1ZmE=",
+      "created_at": 1796550554,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-6-luna",
+      "object": "response",
+      "output": [
+        {
+          "id": "item-0003",
+          "summary": [],
+          "type": "reasoning",
+          "content": []
+        },
+        {
+          "arguments": "{\"command\":\"cd /repo && nl -ba pylint/__init__.py | sed -n '1,145p'; nl -ba tests/test_self.py | sed -n '730,825p'; nl -ba tests/lint/unittest_lint.py | sed -n '90,190p'\"}",
+          "call_id": "call-0002",
+          "name": "bash",
+          "type": "function_call",
+          "id": "item-0004",
+          "async_": null,
+          "caller": null,
+          "namespace": null,
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "allowed_callers": null,
+          "async_": null,
+          "defer_loading": null,
+          "description": "Execute a bash command",
+          "output_schema": null
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": 2400,
+      "previous_response_id": null,
+      "reasoning": {
+        "context": "all_turns",
+        "effort": "medium",
+        "mode": "standard",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 5008,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 3045,
+          "cached_tokens_details": null,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": null,
+          "cache_write_tokens": 1960,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 1960
+          }
+        },
+        "output_tokens": 90,
+        "output_tokens_details": {
+          "audio_tokens": null,
+          "reasoning_tokens": 11,
+          "text_tokens": null
+        },
+        "total_tokens": 5098,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "access_programs": null,
+      "background": false,
+      "completed_at": 1796550555,
+      "frequency_penalty": 0.0,
+      "image": {
+        "context_compression": "disabled"
+      },
+      "input_transformations": [],
+      "max_tool_calls": null,
+      "moderation": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_retention": "24h",
+      "service_tier": "default",
+      "tool_usage": {
+        "image_gen": {
+          "input_tokens": 0,
+          "input_tokens_details": {
+            "image_tokens": 0,
+            "text_tokens": 0
+          },
+          "output_tokens": 0,
+          "output_tokens_details": {
+            "image_tokens": 0,
+            "text_tokens": 0
+          },
+          "total_tokens": 0
+        },
+        "web_search": {
+          "num_requests": 0
+        }
+      },
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /repo && nl -ba pylint/__init__.py | sed -n '1,145p'; nl -ba tests/test_self.py | sed -n '730,825p'; nl -ba tests/lint/unittest_lint.py | sed -n '90,190p'",
+            "tool_call_id": "call-0002"
+          }
+        ],
+        "cost": 0.00032075,
+        "timestamp": 1796550555.951798
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "     1\t# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html\n     2\t# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE\n     3\t# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt\n     4\t\n     5\tfrom __future__ import annotations\n     6\t\n     7\t__all__ = [\n     8\t    \"__version__\",\n     9\t    \"version\",\n    10\t    \"modify_sys_path\",\n    11\t    \"run_pylint\",\n    12\t    \"run_epylint\",\n    13\t    \"run_symilar\",\n    14\t    \"run_pyreverse\",\n    15\t]\n    16\t\n    17\timport os\n    18\timport sys\n    19\tfrom collections.abc import Sequence\n    20\tfrom typing import NoReturn\n    21\t\n    22\tfrom pylint.__pkginfo__ import __version__\n    23\t\n    24\t# pylint: disable=import-outside-toplevel\n    25\t\n    26\t\n    27\tdef run_pylint(argv: Sequence[str] | None = None) -> None:\n    28\t    \"\"\"Run pylint.\n    29\t\n    30\t    argv can be a sequence of strings normally supplied as arguments on the command line\n    31\t    \"\"\"\n    32\t    from pylint.lint import Run as PylintRun\n    33\t\n    34\t    try:\n    35\t        PylintRun(argv or sys.argv[1:])\n    36\t    except KeyboardInterrupt:\n    37\t        sys.exit(1)\n    38\t\n    39\t\n    40\tdef _run_pylint_config(argv: Sequence[str] | None = None) -> None:\n    41\t    \"\"\"Run pylint-config.\n    42\t\n    43\t    argv can be a sequence of strings normally supplied as arguments on the command line\n    44\t    \"\"\"\n    45\t    from pylint.lint.run import _PylintConfigRun\n    46\t\n    47\t    _PylintConfigRun(argv or sys.argv[1:])\n    48\t\n    49\t\n    50\tdef run_epylint(argv: Sequence[str] | None = None) -> NoReturn:\n    51\t    \"\"\"Run epylint.\n    52\t\n    53\t    argv can be a list of strings normally supplied as arguments on the command line\n    54\t    \"\"\"\n    55\t    from pylint.epylint import Run as EpylintRun\n    56\t\n    57\t    EpylintRun(argv)\n    58\t\n    59\t\n    60\tdef run_pyreverse(argv: Sequence[str] | None = None) -> NoReturn:  # type: ignore[misc]\n    61\t    \"\"\"Run pyreverse.\n    62\t\n    63\t    argv can be a sequence of strings normally supplied as arguments on the command line\n    64\t    \"\"\"\n    65\t    from pylint.pyreverse.main import Run as PyreverseRun\n    66\t\n    67\t    PyreverseRun(argv or sys.argv[1:])\n    68\t\n    69\t\n    70\tdef run_symilar(argv: Sequence[str] | None = None) -> NoReturn:\n    71\t    \"\"\"Run symilar.\n    72\t\n    73\t    argv can be a sequence of strings normally supplied as arguments on the command line\n    74\t    \"\"\"\n    75\t    from pylint.checkers.similar import Run as SimilarRun\n    76\t\n    77\t    SimilarRun(argv or sys.argv[1:])\n    78\t\n    79\t\n    80\tdef modify_sys_path() -> None:\n    81\t    \"\"\"Modify sys path for execution as Python module.\n    82\t\n    83\t    Strip out the current working directory from sys.path.\n    84\t    Having the working directory in `sys.path` means that `pylint` might\n    85\t    inadvertently import user code from modules having the same name as\n    86\t    stdlib or pylint's own modules.\n    87\t    CPython issue: https://bugs.python.org/issue33053\n    88\t\n    89\t    - Remove the first entry. This will always be either \"\" or the working directory\n    90\t    - Remove the working directory from the second and third entries\n    91\t      if PYTHONPATH includes a \":\" at the beginning or the end.\n    92\t      https://github.com/PyCQA/pylint/issues/3636\n    93\t      Don't remove it if PYTHONPATH contains the cwd or '.' as the entry will\n    94\t      only be added once.\n    95\t    - Don't remove the working directory from the rest. It will be included\n    96\t      if pylint is installed in an editable configuration (as the last item).\n    97\t      https://github.com/PyCQA/pylint/issues/4161\n    98\t    \"\"\"\n    99\t    sys.path.pop(0)\n   100\t    env_pythonpath = os.environ.get(\"PYTHONPATH\", \"\")\n   101\t    cwd = os.getcwd()\n   102\t    if env_pythonpath.startswith(\":\") and env_pythonpath not in (f\":{cwd}\", \":.\"):\n   103\t        sys.path.pop(0)\n   104\t    elif env_pythonpath.endswith(\":\") and env_pythonpath not in (f\"{cwd}:\", \".:\"):\n   105\t        sys.path.pop(1)\n   106\t\n   107\t\n   108\tversion = __version__\n   730\t            ([\"--disable=C0116\", \"--fail-on=C\"], 0),\n   731\t            # Ensure order does not matter\n   732\t            ([\"--fail-on=C\", \"--disable=C0116\"], 0),\n   733\t            # Ensure --fail-on takes precedence over --disable\n   734\t            ([\"--disable=C0116\", \"--fail-on=C0116\"], 16),\n   735\t            # Ensure order does not matter\n   736\t            ([\"--fail-on=C0116\", \"--disable=C0116\"], 16),\n   737\t        ],\n   738\t    )\n   739\t    def test_fail_on_edge_case(self, opts, out):\n   740\t        self._runtest(\n   741\t            opts + [join(HERE, \"regrtest_data\", \"fail_under_plus7_5.py\")],\n   742\t            code=out,\n   743\t        )\n   744\t\n   745\t    @staticmethod\n   746\t    def test_modify_sys_path() -> None:\n   747\t        cwd = \"/tmp/pytest-of-root/pytest-0/test_do_not_import_files_from_0\"\n   748\t        default_paths = [\n   749\t            \"/usr/local/lib/python39.zip\",\n   750\t            \"/usr/local/lib/python3.9\",\n   751\t            \"/usr/local/lib/python3.9/lib-dynload\",\n   752\t            \"/usr/local/lib/python3.9/site-packages\",\n   753\t        ]\n   754\t        with _test_sys_path(), patch(\"os.getcwd\") as mock_getcwd:\n   755\t            mock_getcwd.return_value = cwd\n   756\t            paths = [cwd, *default_paths]\n   757\t            sys.path = copy(paths)\n   758\t            with _test_environ_pythonpath():\n   759\t                modify_sys_path()\n   760\t            assert sys.path == paths[1:]\n   761\t\n   762\t            paths = [cwd, cwd, *default_paths]\n   763\t            sys.path = copy(paths)\n   764\t            with _test_environ_pythonpath(\".\"):\n   765\t                modify_sys_path()\n   766\t            assert sys.path == paths[1:]\n   767\t\n   768\t            paths = [cwd, \"/custom_pythonpath\", *default_paths]\n   769\t            sys.path = copy(paths)\n   770\t            with _test_environ_pythonpath(\"/custom_pythonpath\"):\n   771\t                modify_sys_path()\n   772\t            assert sys.path == paths[1:]\n   773\t\n   774\t            paths = [cwd, \"/custom_pythonpath\", cwd, *default_paths]\n   775\t            sys.path = copy(paths)\n   776\t            with _test_environ_pythonpath(\"/custom_pythonpath:\"):\n   777\t                modify_sys_path()\n   778\t            assert sys.path == [paths[1]] + paths[3:]\n   779\t\n   780\t            paths = [\"\", cwd, \"/custom_pythonpath\", *default_paths]\n   781\t            sys.path = copy(paths)\n   782\t            with _test_environ_pythonpath(\":/custom_pythonpath\"):\n   783\t                modify_sys_path()\n   784\t            assert sys.path == paths[2:]\n   785\t\n   786\t            paths = [cwd, cwd, \"/custom_pythonpath\", *default_paths]\n   787\t            sys.path = copy(paths)\n   788\t            with _test_environ_pythonpath(\":/custom_pythonpath:\"):\n   789\t                modify_sys_path()\n   790\t            assert sys.path == paths[2:]\n   791\t\n   792\t            paths = [cwd, cwd, *default_paths]\n   793\t            sys.path = copy(paths)\n   794\t            with _test_environ_pythonpath(\":.\"):\n   795\t                modify_sys_path()\n   796\t            assert sys.path == paths[1:]\n   797\t            sys.path = copy(paths)\n   798\t            with _test_environ_pythonpath(f\":{cwd}\"):\n   799\t                modify_sys_path()\n   800\t            assert sys.path == paths[1:]\n   801\t\n   802\t            sys.path = copy(paths)\n   803\t            with _test_environ_pythonpath(\".:\"):\n   804\t                modify_sys_path()\n   805\t            assert sys.path == paths[1:]\n   806\t            sys.path = copy(paths)\n   807\t            with _test_environ_pythonpath(f\"{cwd}:\"):\n   808\t                modify_sys_path()\n   809\t            assert sys.path == paths[1:]\n   810\t\n   811\t            paths = [\"\", cwd, *default_paths, cwd]\n   812\t            sys.path = copy(paths)\n   813\t            with _test_environ_pythonpath(cwd):\n   814\t                modify_sys_path()\n   815\t            assert sys.path == paths[1:]\n   816\t\n   817\t    @pytest.mark.parametrize(\n   818\t        \"args\",\n   819\t        [\n   820\t            [\"--disable=import-error,unused-import\"],\n   821\t            # Test with multiple jobs for 'hmac.py' for which we have a\n   822\t            # CVE against: https://github.com/PyCQA/pylint/issues/959\n   823\t            [\"-j2\", \"--disable=import-error,unused-import\"],\n   824\t        ],\n   825\t    )\n    90\t@contextmanager\n    91\tdef tempdir() -> Iterator[str]:\n    92\t    \"\"\"Create a temp directory and change the current location to it.\n    93\t\n    94\t    This is supposed to be used with a *with* statement.\n    95\t    \"\"\"\n    96\t    tmp = tempfile.mkdtemp()\n    97\t\n    98\t    # Get real path of tempfile, otherwise test fail on mac os x\n    99\t    current_dir = getcwd()\n   100\t    chdir(tmp)\n   101\t    abs_tmp = abspath(\".\")\n   102\t\n   103\t    try:\n   104\t        yield abs_tmp\n   105\t    finally:\n   106\t        chdir(current_dir)\n   107\t        rmtree(abs_tmp)\n   108\t\n   109\t\n   110\t@pytest.fixture\n   111\tdef fake_path() -> Iterator[Iterable[str]]:\n   112\t    orig = list(sys.path)\n   113\t    fake: Iterable[str] = [\"1\", \"2\", \"3\"]\n   114\t    sys.path[:] = fake\n   115\t    yield fake\n   116\t    sys.path[:] = orig\n   117\t\n   118\t\n   119\tdef test_no_args(fake_path: list[str]) -> None:\n   120\t    with lint.fix_import_path([]):\n   121\t        assert sys.path == fake_path\n   122\t    assert sys.path == fake_path\n   123\t\n   124\t\n   125\t@pytest.mark.parametrize(\n   126\t    \"case\", [[\"a/b/\"], [\"a/b\"], [\"a/b/__init__.py\"], [\"a/\"], [\"a\"]]\n   127\t)\n   128\tdef test_one_arg(fake_path: list[str], case: list[str]) -> None:\n   129\t    with tempdir() as chroot:\n   130\t        create_files([\"a/b/__init__.py\"])\n   131\t        expected = [join(chroot, \"a\")] + fake_path\n   132\t\n   133\t        assert sys.path == fake_path\n   134\t        with lint.fix_import_path(case):\n   135\t            assert sys.path == expected\n   136\t        assert sys.path == fake_path\n   137\t\n   138\t\n   139\t@pytest.mark.parametrize(\n   140\t    \"case\",\n   141\t    [\n   142\t        [\"a/b\", \"a/c\"],\n   143\t        [\"a/c/\", \"a/b/\"],\n   144\t        [\"a/b/__init__.py\", \"a/c/__init__.py\"],\n   145\t        [\"a\", \"a/c/__init__.py\"],\n   146\t    ],\n   147\t)\n   148\tdef test_two_similar_args(fake_path, case):\n   149\t    with tempdir() as chroot:\n   150\t        create_files([\"a/b/__init__.py\", \"a/c/__init__.py\"])\n   151\t        expected = [join(chroot, \"a\")] + fake_path\n   152\t\n   153\t        assert sys.path == fake_path\n   154\t        with lint.fix_import_path(case):\n   155\t            assert sys.path == expected\n   156\t        assert sys.path == fake_path\n   157\t\n   158\t\n   159\t@pytest.mark.parametrize(\n   160\t    \"case\",\n   161\t    [\n   162\t        [\"a/b/c/__init__.py\", \"a/d/__init__.py\", \"a/e/f.py\"],\n   163\t        [\"a/b/c\", \"a\", \"a/e\"],\n   164\t        [\"a/b/c\", \"a\", \"a/b/c\", \"a/e\", \"a\"],\n   165\t    ],\n   166\t)\n   167\tdef test_more_args(fake_path, case):\n   168\t    with tempdir() as chroot:\n   169\t        create_files([\"a/b/c/__init__.py\", \"a/d/__init__.py\", \"a/e/f.py\"])\n   170\t        expected = [\n   171\t            join(chroot, suffix)\n   172\t            for suffix in (sep.join((\"a\", \"b\")), \"a\", sep.join((\"a\", \"e\")))\n   173\t        ] + fake_path\n   174\t\n   175\t        assert sys.path == fake_path\n   176\t        with lint.fix_import_path(case):\n   177\t            assert sys.path == expected\n   178\t        assert sys.path == fake_path\n   179\t\n   180\t\n   181\t@pytest.fixture(scope=\"module\")\n   182\tdef disable():\n   183\t    return [\"I\"]\n   184\t\n   185\t\n   186\t@pytest.fixture(scope=\"module\")\n   187\tdef reporter():\n   188\t    return testutils.GenericTestReporter\n   189\t\n   190\t\n",
+        "returncode": 0,
+        "timestamp": 1796550556.007778,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call-0002",
+      "output": "<returncode>0</returncode>\n<output>\n     1\t# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html\n     2\t# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE\n     3\t# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt\n     4\t\n     5\tfrom __future__ import annotations\n     6\t\n     7\t__all__ = [\n     8\t    \"__version__\",\n     9\t    \"version\",\n    10\t    \"modify_sys_path\",\n    11\t    \"run_pylint\",\n    12\t    \"run_epylint\",\n    13\t    \"run_symilar\",\n    14\t    \"run_pyreverse\",\n    15\t]\n    16\t\n    17\timport os\n    18\timport sys\n    19\tfrom collections.abc import Sequence\n    20\tfrom typing import NoReturn\n    21\t\n    22\tfrom pylint.__pkginfo__ import __version__\n    23\t\n    24\t# pylint: disable=import-outside-toplevel\n    25\t\n    26\t\n    27\tdef run_pylint(argv: Sequence[str] | None = None) -> None:\n    28\t    \"\"\"Run pylint.\n    29\t\n    30\t    argv can be a sequence of strings normally supplied as arguments on the command line\n    31\t    \"\"\"\n    32\t    from pylint.lint import Run as PylintRun\n    33\t\n    34\t    try:\n    35\t        PylintRun(argv or sys.argv[1:])\n    36\t    except KeyboardInterrupt:\n    37\t        sys.exit(1)\n    38\t\n    39\t\n    40\tdef _run_pylint_config(argv: Sequence[str] | None = None) -> None:\n    41\t    \"\"\"Run pylint-config.\n    42\t\n    43\t    argv can be a sequence of strings normally supplied as arguments on the command line\n    44\t    \"\"\"\n    45\t    from pylint.lint.run import _PylintConfigRun\n    46\t\n    47\t    _PylintConfigRun(argv or sys.argv[1:])\n    48\t\n    49\t\n    50\tdef run_epylint(argv: Sequence[str] | None = None) -> NoReturn:\n    51\t    \"\"\"Run epylint.\n    52\t\n    53\t    argv can be a list of strings normally supplied as arguments on the command line\n    54\t    \"\"\"\n    55\t    from pylint.epylint import Run as EpylintRun\n    56\t\n    57\t    EpylintRun(argv)\n    58\t\n    59\t\n    60\tdef run_pyreverse(argv: Sequence[str] | None = None) -> NoReturn:  # type: ignore[misc]\n    61\t    \"\"\"Run pyreverse.\n    62\t\n    63\t    argv can be a sequence of strings normally supplied as arguments on the command line\n    64\t    \"\"\"\n    65\t    from pylint.pyreverse.main import Run as PyreverseRun\n    66\t\n    67\t    PyreverseRun(argv or sys.argv[1:])\n    68\t\n    69\t\n    70\tdef run_symilar(argv: Sequence[str] | None = None) -> NoReturn:\n    71\t    \"\"\"Run symilar.\n    72\t\n    73\t    argv can be a sequence of strings normally supplied as arguments on the command line\n    74\t    \"\"\"\n    75\t    from pylint.checkers.similar import Run as SimilarRun\n    76\t\n    77\t    SimilarRun(argv or sys.argv[1:])\n    78\t\n    79\t\n    80\tdef modify_sys_path() -> None:\n    81\t    \"\"\"Modify sys path for execution as Python module.\n    82\t\n    83\t    Strip out the current working directory from sys.path.\n    84\t    Having the working directory in `sys.path` means that `pylint` might\n    85\t    inadvertently import user code from modules having the same name as\n    86\t    stdlib or pylint's own modules.\n    87\t    CPython issue: https://bugs.python.org/issue33053\n    88\t\n    89\t    - Remove the first entry. This will always be either \"\" or the working directory\n    90\t    - Remove the working directory from the second and third entries\n    91\t      if PYTHONPATH includes a \":\" at the beginning or the end.\n    92\t      https://github.com/PyCQA/pylint/issues/3636\n    93\t      Don't remove it if PYTHONPATH contains the cwd or '.' as the entry will\n    94\t      only be added once.\n    95\t    - Don't remove the working directory from the rest. It will be included\n    96\t      if pylint is installed in an editable configuration (as the last item).\n    97\t      https://github.com/PyCQA/pylint/issues/4161\n    98\t    \"\"\"\n    99\t    sys.path.pop(0)\n   100\t    env_pythonpath = os.environ.get(\"PYTHONPATH\", \"\")\n   101\t    cwd = os.getcwd()\n   102\t    if env_pythonpath.startswith(\":\") and env_pythonpath not in (f\":{cwd}\", \":.\"):\n   103\t        sys.path.pop(0)\n   104\t    elif env_pythonpath.endswith(\":\") and env_pythonpath not in (f\"{cwd}:\", \".:\"):\n   105\t        sys.path.pop(1)\n   106\t\n   107\t\n   108\tversion = __version__\n   730\t            ([\"--disable=C0116\", \"--fail-on=C\"], 0),\n   731\t            # Ensure order does not matter\n   732\t            ([\"--fail-on=C\", \"--disable=C0116\"], 0),\n   733\t            # Ensure --fail-on takes precedence over --disable\n   734\t            ([\"--disable=C0116\", \"--fail-on=C0116\"], 16),\n   735\t            # Ensure order does not matter\n   736\t            ([\"--fail-on=C0116\", \"--disable=C0116\"], 16),\n   737\t        ],\n   738\t    )\n   739\t    def test_fail_on_edge_case(self, opts, out):\n   740\t        self._runtest(\n   741\t            opts + [join(HERE, \"regrtest_data\", \"fail_under_plus7_5.py\")],\n   742\t            code=out,\n   743\t        )\n   744\t\n   745\t    @staticmethod\n   746\t    def test_modify_sys_path() -> None:\n   747\t        cwd = \"/tmp/pytest-of-root/pytest-0/test_do_not_import_files_from_0\"\n   748\t        default_paths = [\n   749\t            \"/usr/local/lib/python39.zip\",\n   750\t            \"/usr/local/lib/python3.9\",\n   751\t            \"/usr/local/lib/python3.9/lib-dynload\",\n   752\t            \"/usr/local/lib/python3.9/site-packages\",\n   753\t        ]\n   754\t        with _test_sys_path(), patch(\"os.getcwd\") as mock_getcwd:\n   755\t            mock_getcwd.return_value = cwd\n   756\t            paths = [cwd, *default_paths]\n   757\t            sys.path = copy(paths)\n   758\t            with _test_environ_pythonpath():\n   759\t                modify_sys_path()\n   760\t            assert sys.path == paths[1:]\n   761\t\n   762\t            paths = [cwd, cwd, *default_paths]\n   763\t            sys.path = copy(paths)\n   764\t            with _test_environ_pythonpath(\".\"):\n   765\t                modify_sys_path()\n   766\t            assert sys.path == paths[1:]\n   767\t\n   768\t            paths = [cwd, \"/custom_pythonpath\", *default_paths]\n   769\t            sys.path = copy(paths)\n   770\t            with _test_environ_pythonpath(\"/custom_pythonpath\"):\n   771\t                modify_sys_path()\n   772\t            assert sys.path == paths[1:]\n   773\t\n   774\t            paths = [cwd, \"/custom_pythonpath\", cwd, *default_paths]\n   775\t            sys.path = copy(paths)\n   776\t            with _test_environ_pythonpath(\"/custom_pythonpath:\"):\n   777\t                modify_sys_path()\n   778\t            assert sys.path == [paths[1]] + paths[3:]\n   779\t\n   780\t            paths = [\"\", cwd, \"/custom_pythonpath\", *default_paths]\n   781\t            sys.path = copy(paths)\n   782\t            with _test_environ_pythonpath(\":/custom_pythonpath\"):\n   783\t                modify_sys_path()\n   784\t            assert sys.path == paths[2:]\n   785\t\n   786\t            paths = [cwd, cwd, \"/custom_pythonpath\", *default_paths]\n   787\t            sys.path = copy(paths)\n   788\t            with _test_environ_pythonpath(\":/custom_pythonpath:\"):\n   789\t                modify_sys_path()\n   790\t            assert sys.path == paths[2:]\n   791\t\n   792\t            paths = [cwd, cwd, *default_paths]\n   793\t            sys.path = copy(paths)\n   794\t            with _test_environ_pythonpath(\":.\"):\n   795\t                modify_sys_path()\n   796\t            assert sys.path == paths[1:]\n   797\t            sys.path = copy(paths)\n   798\t            with _test_environ_pythonpath(f\":{cwd}\"):\n   799\t                modify_sys_path()\n   800\t            assert sys.path == paths[1:]\n   801\t\n   802\t            sys.path = copy(paths)\n   803\t            with _test_environ_pythonpath(\".:\"):\n   804\t                modify_sys_path()\n   805\t            assert sys.path == paths[1:]\n   806\t            sys.path = copy(paths)\n   807\t            with _test_environ_pythonpath(f\"{cwd}:\"):\n   808\t                modify_sys_path()\n   809\t            assert sys.path == paths[1:]\n   810\t\n   811\t            paths = [\"\", cwd, *default_paths, cwd]\n   812\t            sys.path = copy(paths)\n   813\t            with _test_environ_pythonpath(cwd):\n   814\t                modify_sys_path()\n   815\t            assert sys.path == paths[1:]\n   816\t\n   817\t    @pytest.mark.parametrize(\n   818\t        \"args\",\n   819\t        [\n   820\t            [\"--disable=import-error,unused-import\"],\n   821\t            # Test with multiple jobs for 'hmac.py' for which we have a\n   822\t            # CVE against: https://github.com/PyCQA/pylint/issues/959\n   823\t            [\"-j2\", \"--disable=import-error,unused-import\"],\n   824\t        ],\n   825\t    )\n    90\t@contextmanager\n    91\tdef tempdir() -> Iterator[str]:\n    92\t    \"\"\"Create a temp directory and change the current location to it.\n    93\t\n    94\t    This is supposed to be used with a *with* statement.\n    95\t    \"\"\"\n    96\t    tmp = tempfile.mkdtemp()\n    97\t\n    98\t    # Get real path of tempfile, otherwise test fail on mac os x\n    99\t    current_dir = getcwd()\n   100\t    chdir(tmp)\n   101\t    abs_tmp = abspath(\".\")\n   102\t\n   103\t    try:\n   104\t        yield abs_tmp\n   105\t    finally:\n   106\t        chdir(current_dir)\n   107\t        rmtree(abs_tmp)\n   108\t\n   109\t\n   110\t@pytest.fixture\n   111\tdef fake_path() -> Iterator[Iterable[str]]:\n   112\t    orig = list(sys.path)\n   113\t    fake: Iterable[str] = [\"1\", \"2\", \"3\"]\n   114\t    sys.path[:] = fake\n   115\t    yield fake\n   116\t    sys.path[:] = orig\n   117\t\n   118\t\n   119\tdef test_no_args(fake_path: list[str]) -> None:\n   120\t    with lint.fix_import_path([]):\n   121\t        assert sys.path == fake_path\n   122\t    assert sys.path == fake_path\n   123\t\n   124\t\n   125\t@pytest.mark.parametrize(\n   126\t    \"case\", [[\"a/b/\"], [\"a/b\"], [\"a/b/__init__.py\"], [\"a/\"], [\"a\"]]\n   127\t)\n   128\tdef test_one_arg(fake_path: list[str], case: list[str]) -> None:\n   129\t    with tempdir() as chroot:\n   130\t        create_files([\"a/b/__init__.py\"])\n   131\t        expected = [join(chroot, \"a\")] + fake_path\n   132\t\n   133\t        assert sys.path == fake_path\n   134\t        with lint.fix_import_path(case):\n   135\t            assert sys.path == expected\n   136\t        assert sys.path == fake_path\n   137\t\n   138\t\n   139\t@pytest.mark.parametrize(\n   140\t    \"case\",\n   141\t    [\n   142\t        [\"a/b\", \"a/c\"],\n   143\t        [\"a/c/\", \"a/b/\"],\n   144\t        [\"a/b/__init__.py\", \"a/c/__init__.py\"],\n   145\t        [\"a\", \"a/c/__init__.py\"],\n   146\t    ],\n   147\t)\n   148\tdef test_two_similar_args(fake_path, case):\n   149\t    with tempdir() as chroot:\n   150\t        create_files([\"a/b/__init__.py\", \"a/c/__init__.py\"])\n   151\t        expected = [join(chroot, \"a\")] + fake_path\n   152\t\n   153\t        assert sys.path == fake_path\n   154\t        with lint.fix_import_path(case):\n   155\t            assert sys.path == expected\n   156\t        assert sys.path == fake_path\n   157\t\n   158\t\n   159\t@pytest.mark.parametrize(\n   160\t    \"case\",\n   161\t    [\n   162\t        [\"a/b/c/__init__.py\", \"a/d/__init__.py\", \"a/e/f.py\"],\n   163\t        [\"a/b/c\", \"a\", \"a/e\"],\n   164\t        [\"a/b/c\", \"a\", \"a/b/c\", \"a/e\", \"a\"],\n   165\t    ],\n   166\t)\n   167\tdef test_more_args(fake_path, case):\n   168\t    with tempdir() as chroot:\n   169\t        create_files([\"a/b/c/__init__.py\", \"a/d/__init__.py\", \"a/e/f.py\"])\n   170\t        expected = [\n   171\t            join(chroot, suffix)\n   172\t            for suffix in (sep.join((\"a\", \"b\")), \"a\", sep.join((\"a\", \"e\")))\n   173\t        ] + fake_path\n   174\t\n   175\t        assert sys.path == fake_path\n   176\t        with lint.fix_import_path(case):\n   177\t            assert sys.path == expected\n   178\t        assert sys.path == fake_path\n   179\t\n   180\t\n   181\t@pytest.fixture(scope=\"module\")\n   182\tdef disable():\n   183\t    return [\"I\"]\n   184\t\n   185\t\n   186\t@pytest.fixture(scope=\"module\")\n   187\tdef reporter():\n   188\t    return testutils.GenericTestReporter\n   189\t\n   190\t\n</output>"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDJiZmJiNTBjYmYyYzE4OTAwNmIxNTJmOWMxYzI0ODdkMmI0MmEwMTcwMWI4MmRmNzI=",
+      "created_at": 1796550556,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-6-luna",
+      "object": "response",
+      "output": [
+        {
+          "id": "item-0005",
+          "summary": [],
+          "type": "reasoning",
+          "content": []
+        },
+        {
+          "arguments": "{\"command\":\"cd /repo && grep -R -n -E 'modify_sys_path\\\\(|sys\\\\.path\\\\.pop\\\\(0\\\\)' . --exclude-dir=.git | head -100; grep -R -n 'runpy.run_module\\\\|alter_sys' tests pylint\"}",
+          "call_id": "call-0003",
+          "name": "bash",
+          "type": "function_call",
+          "id": "item-0006",
+          "async_": null,
+          "caller": null,
+          "namespace": null,
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "allowed_callers": null,
+          "async_": null,
+          "defer_loading": null,
+          "description": "Execute a bash command",
+          "output_schema": null
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": 2400,
+      "previous_response_id": null,
+      "reasoning": {
+        "context": "all_turns",
+        "effort": "medium",
+        "mode": "standard",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 8472,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 5005,
+          "cached_tokens_details": null,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": null,
+          "cache_write_tokens": 3464,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 3464
+          }
+        },
+        "output_tokens": 91,
+        "output_tokens_details": {
+          "audio_tokens": null,
+          "reasoning_tokens": 17,
+          "text_tokens": null
+        },
+        "total_tokens": 8563,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "access_programs": null,
+      "background": false,
+      "completed_at": 1796550557,
+      "frequency_penalty": 0.0,
+      "image": {
+        "context_compression": "disabled"
+      },
+      "input_transformations": [],
+      "max_tool_calls": null,
+      "moderation": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_retention": "24h",
+      "service_tier": "default",
+      "tool_usage": {
+        "image_gen": {
+          "input_tokens": 0,
+          "input_tokens_details": {
+            "image_tokens": 0,
+            "text_tokens": 0
+          },
+          "output_tokens": 0,
+          "output_tokens_details": {
+            "image_tokens": 0,
+            "text_tokens": 0
+          },
+          "total_tokens": 0
+        },
+        "web_search": {
+          "num_requests": 0
+        }
+      },
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /repo && grep -R -n -E 'modify_sys_path\\(|sys\\.path\\.pop\\(0\\)' . --exclude-dir=.git | head -100; grep -R -n 'runpy.run_module\\|alter_sys' tests pylint",
+            "tool_call_id": "call-0003"
+          }
+        ],
+        "cost": 0.00052885,
+        "timestamp": 1796550558.142616
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "./pylint/__init__.py:80:def modify_sys_path() -> None:\n./pylint/__init__.py:99:    sys.path.pop(0)\n./pylint/__init__.py:103:        sys.path.pop(0)\n./pylint/__main__.py:9:pylint.modify_sys_path()\n./tests/checkers/unittest_variables.py:220:            sys.path.pop(0)\n./tests/test_regr.py:108:    sys.path.pop(0)\n./tests/test_self.py:746:    def test_modify_sys_path() -> None:\n./tests/test_self.py:759:                modify_sys_path()\n./tests/test_self.py:765:                modify_sys_path()\n./tests/test_self.py:771:                modify_sys_path()\n./tests/test_self.py:777:                modify_sys_path()\n./tests/test_self.py:783:                modify_sys_path()\n./tests/test_self.py:789:                modify_sys_path()\n./tests/test_self.py:795:                modify_sys_path()\n./tests/test_self.py:799:                modify_sys_path()\n./tests/test_self.py:804:                modify_sys_path()\n./tests/test_self.py:808:                modify_sys_path()\n./tests/test_self.py:814:                modify_sys_path()\n",
+        "returncode": 1,
+        "timestamp": 1796550558.831854,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call-0003",
+      "output": "<returncode>1</returncode>\n<output>\n./pylint/__init__.py:80:def modify_sys_path() -> None:\n./pylint/__init__.py:99:    sys.path.pop(0)\n./pylint/__init__.py:103:        sys.path.pop(0)\n./pylint/__main__.py:9:pylint.modify_sys_path()\n./tests/checkers/unittest_variables.py:220:            sys.path.pop(0)\n./tests/test_regr.py:108:    sys.path.pop(0)\n./tests/test_self.py:746:    def test_modify_sys_path() -> None:\n./tests/test_self.py:759:                modify_sys_path()\n./tests/test_self.py:765:                modify_sys_path()\n./tests/test_self.py:771:                modify_sys_path()\n./tests/test_self.py:777:                modify_sys_path()\n./tests/test_self.py:783:                modify_sys_path()\n./tests/test_self.py:789:                modify_sys_path()\n./tests/test_self.py:795:                modify_sys_path()\n./tests/test_self.py:799:                modify_sys_path()\n./tests/test_self.py:804:                modify_sys_path()\n./tests/test_self.py:808:                modify_sys_path()\n./tests/test_self.py:814:                modify_sys_path()\n</output>"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDJiZmJiNTBjYmYyYzE4OTAwNmIxNTJmOWVmMDI4ODdkMjhiZjBmMDVkYWQxMmQ1MTI=",
+      "created_at": 1796550559,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-6-luna",
+      "object": "response",
+      "output": [
+        {
+          "id": "item-0007",
+          "summary": [],
+          "type": "reasoning",
+          "content": []
+        },
+        {
+          "arguments": "{\"command\":\"cd /repo && nl -ba pylint/__main__.py; nl -ba tests/test_self.py | sed -n '1,90p'; nl -ba tests/test_self.py | sed -n '745,818p'; grep -R -n 'PYTHONPATH\\\\|Strip out the current working directory\\\\|issue 3636' doc pylint tests | head -100\"}",
+          "call_id": "call-0004",
+          "name": "bash",
+          "type": "function_call",
+          "id": "item-0008",
+          "async_": null,
+          "caller": null,
+          "namespace": null,
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "allowed_callers": null,
+          "async_": null,
+          "defer_loading": null,
+          "description": "Execute a bash command",
+          "output_schema": null
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": 2400,
+      "previous_response_id": null,
+      "reasoning": {
+        "context": "all_turns",
+        "effort": "medium",
+        "mode": "standard",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 8855,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 8469,
+          "cached_tokens_details": null,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": null,
+          "cache_write_tokens": 383,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 383
+          }
+        },
+        "output_tokens": 154,
+        "output_tokens_details": {
+          "audio_tokens": null,
+          "reasoning_tokens": 57,
+          "text_tokens": null
+        },
+        "total_tokens": 9009,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "access_programs": null,
+      "background": false,
+      "completed_at": 1796550560,
+      "frequency_penalty": 0.0,
+      "image": {
+        "context_compression": "disabled"
+      },
+      "input_transformations": [],
+      "max_tool_calls": null,
+      "moderation": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_retention": "24h",
+      "service_tier": "default",
+      "tool_usage": {
+        "image_gen": {
+          "input_tokens": 0,
+          "input_tokens_details": {
+            "image_tokens": 0,
+            "text_tokens": 0
+          },
+          "output_tokens": 0,
+          "output_tokens_details": {
+            "image_tokens": 0,
+            "text_tokens": 0
+          },
+          "total_tokens": 0
+        },
+        "web_search": {
+          "num_requests": 0
+        }
+      },
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /repo && nl -ba pylint/__main__.py; nl -ba tests/test_self.py | sed -n '1,90p'; nl -ba tests/test_self.py | sed -n '745,818p'; grep -R -n 'PYTHONPATH\\|Strip out the current working directory\\|issue 3636' doc pylint tests | head -100",
+            "tool_call_id": "call-0004"
+          }
+        ],
+        "cost": 0.000209865,
+        "timestamp": 1796550561.414434
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "     1\t#!/usr/bin/env python\n     2\t\n     3\t# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html\n     4\t# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE\n     5\t# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt\n     6\t\n     7\timport pylint\n     8\t\n     9\tpylint.modify_sys_path()\n    10\tpylint.run_pylint()\n     1\t# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html\n     2\t# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE\n     3\t# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt\n     4\t\n     5\t# pylint: disable=too-many-public-methods\n     6\t\n     7\tfrom __future__ import annotations\n     8\t\n     9\timport configparser\n    10\timport contextlib\n    11\timport json\n    12\timport os\n    13\timport platform\n    14\timport re\n    15\timport subprocess\n    16\timport sys\n    17\timport tempfile\n    18\timport textwrap\n    19\timport warnings\n    20\tfrom collections.abc import Iterator\n    21\tfrom copy import copy\n    22\tfrom io import BytesIO, StringIO\n    23\tfrom os.path import abspath, dirname, join\n    24\tfrom pathlib import Path\n    25\tfrom typing import TYPE_CHECKING, Any, TextIO\n    26\tfrom unittest import mock\n    27\tfrom unittest.mock import patch\n    28\t\n    29\timport pytest\n    30\tfrom py._path.local import LocalPath  # type: ignore[import]\n    31\t\n    32\tfrom pylint import extensions, modify_sys_path\n    33\tfrom pylint.constants import MAIN_CHECKER_NAME, MSG_TYPES_STATUS\n    34\tfrom pylint.lint.pylinter import PyLinter\n    35\tfrom pylint.message import Message\n    36\tfrom pylint.reporters import JSONReporter\n    37\tfrom pylint.reporters.text import BaseReporter, ColorizedTextReporter, TextReporter\n    38\tfrom pylint.testutils._run import _add_rcfile_default_pylintrc\n    39\tfrom pylint.testutils._run import _Run as Run\n    40\tfrom pylint.testutils.utils import (\n    41\t    _patch_streams,\n    42\t    _test_cwd,\n    43\t    _test_environ_pythonpath,\n    44\t    _test_sys_path,\n    45\t)\n    46\tfrom pylint.utils import utils\n    47\t\n    48\tif sys.version_info >= (3, 11):\n    49\t    import tomllib\n    50\telse:\n    51\t    import tomli as tomllib\n    52\t\n    53\t\n    54\tif TYPE_CHECKING:\n    55\t    from pylint.reporters.ureports.nodes import Section\n    56\t\n    57\tHERE = abspath(dirname(__file__))\n    58\tCLEAN_PATH = re.escape(dirname(dirname(__file__)) + os.path.sep)\n    59\tUNNECESSARY_LAMBDA = join(\n    60\t    HERE, \"functional\", \"u\", \"unnecessary\", \"unnecessary_lambda.py\"\n    61\t)\n    62\t\n    63\t\n    64\t@contextlib.contextmanager\n    65\tdef _configure_lc_ctype(lc_ctype: str) -> Iterator:\n    66\t    lc_ctype_env = \"LC_CTYPE\"\n    67\t    original_lctype = os.environ.get(lc_ctype_env)\n    68\t    os.environ[lc_ctype_env] = lc_ctype\n    69\t    try:\n    70\t        yield\n    71\t    finally:\n    72\t        os.environ.pop(lc_ctype_env)\n    73\t        if original_lctype:\n    74\t            os.environ[lc_ctype_env] = original_lctype\n    75\t\n    76\t\n    77\tclass MultiReporter(BaseReporter):\n    78\t    def __init__(self, reporters: list[BaseReporter]) -> None:\n    79\t        # pylint: disable=super-init-not-called\n    80\t        # We don't call it because there is an attribute \"linter\" that is set inside the base class,\n    81\t        # and we have another setter here using yet undefined attribute.\n    82\t        # I don't think fixing the init order in a test class used once is worth it.\n    83\t        self._reporters = reporters\n    84\t        self.path_strip_prefix = os.getcwd() + os.sep\n    85\t\n    86\t    def on_set_current_module(self, *args: str, **kwargs: Any) -> None:\n    87\t        for rep in self._reporters:\n    88\t            rep.on_set_current_module(*args, **kwargs)\n    89\t\n    90\t    def handle_message(self, msg: Message) -> None:\n   745\t    @staticmethod\n   746\t    def test_modify_sys_path() -> None:\n   747\t        cwd = \"/tmp/pytest-of-root/pytest-0/test_do_not_import_files_from_0\"\n   748\t        default_paths = [\n   749\t            \"/usr/local/lib/python39.zip\",\n   750\t            \"/usr/local/lib/python3.9\",\n   751\t            \"/usr/local/lib/python3.9/lib-dynload\",\n   752\t            \"/usr/local/lib/python3.9/site-packages\",\n   753\t        ]\n   754\t        with _test_sys_path(), patch(\"os.getcwd\") as mock_getcwd:\n   755\t            mock_getcwd.return_value = cwd\n   756\t            paths = [cwd, *default_paths]\n   757\t            sys.path = copy(paths)\n   758\t            with _test_environ_pythonpath():\n   759\t                modify_sys_path()\n   760\t            assert sys.path == paths[1:]\n   761\t\n   762\t            paths = [cwd, cwd, *default_paths]\n   763\t            sys.path = copy(paths)\n   764\t            with _test_environ_pythonpath(\".\"):\n   765\t                modify_sys_path()\n   766\t            assert sys.path == paths[1:]\n   767\t\n   768\t            paths = [cwd, \"/custom_pythonpath\", *default_paths]\n   769\t            sys.path = copy(paths)\n   770\t            with _test_environ_pythonpath(\"/custom_pythonpath\"):\n   771\t                modify_sys_path()\n   772\t            assert sys.path == paths[1:]\n   773\t\n   774\t            paths = [cwd, \"/custom_pythonpath\", cwd, *default_paths]\n   775\t            sys.path = copy(paths)\n   776\t            with _test_environ_pythonpath(\"/custom_pythonpath:\"):\n   777\t                modify_sys_path()\n   778\t            assert sys.path == [paths[1]] + paths[3:]\n   779\t\n   780\t            paths = [\"\", cwd, \"/custom_pythonpath\", *default_paths]\n   781\t            sys.path = copy(paths)\n   782\t            with _test_environ_pythonpath(\":/custom_pythonpath\"):\n   783\t                modify_sys_path()\n   784\t            assert sys.path == paths[2:]\n   785\t\n   786\t            paths = [cwd, cwd, \"/custom_pythonpath\", *default_paths]\n   787\t            sys.path = copy(paths)\n   788\t            with _test_environ_pythonpath(\":/custom_pythonpath:\"):\n   789\t                modify_sys_path()\n   790\t            assert sys.path == paths[2:]\n   791\t\n   792\t            paths = [cwd, cwd, *default_paths]\n   793\t            sys.path = copy(paths)\n   794\t            with _test_environ_pythonpath(\":.\"):\n   795\t                modify_sys_path()\n   796\t            assert sys.path == paths[1:]\n   797\t            sys.path = copy(paths)\n   798\t            with _test_environ_pythonpath(f\":{cwd}\"):\n   799\t                modify_sys_path()\n   800\t            assert sys.path == paths[1:]\n   801\t\n   802\t            sys.path = copy(paths)\n   803\t            with _test_environ_pythonpath(\".:\"):\n   804\t                modify_sys_path()\n   805\t            assert sys.path == paths[1:]\n   806\t            sys.path = copy(paths)\n   807\t            with _test_environ_pythonpath(f\"{cwd}:\"):\n   808\t                modify_sys_path()\n   809\t            assert sys.path == paths[1:]\n   810\t\n   811\t            paths = [\"\", cwd, *default_paths, cwd]\n   812\t            sys.path = copy(paths)\n   813\t            with _test_environ_pythonpath(cwd):\n   814\t                modify_sys_path()\n   815\t            assert sys.path == paths[1:]\n   816\t\n   817\t    @pytest.mark.parametrize(\n   818\t        \"args\",\ndoc/Makefile:11:PYTHONPATH    =\ndoc/user_guide/usage/run.rst:31:You should pay attention to your ``PYTHONPATH``, since it is a common error\ndoc/whatsnew/2/2.7/full.rst:91:* Fix regression with plugins on PYTHONPATH if latter is cwd\ndoc/development_guide/how_tos/plugins.rst:44:We can run this plugin by placing this module in the PYTHONPATH and invoking\ndoc/development_guide/how_tos/custom_checkers.rst:222:    module's parent directory in your ``PYTHONPATH``\npylint/epylint.py:56:    \"\"\"Extracts the environment PYTHONPATH and appends the current 'sys.path'\npylint/epylint.py:60:    env[\"PYTHONPATH\"] = os.pathsep.join(sys.path)\npylint/__init__.py:83:    Strip out the current working directory from sys.path.\npylint/__init__.py:91:      if PYTHONPATH includes a \":\" at the beginning or the end.\npylint/__init__.py:93:      Don't remove it if PYTHONPATH contains the cwd or '.' as the entry will\npylint/__init__.py:100:    env_pythonpath = os.environ.get(\"PYTHONPATH\", \"\")\npylint/testutils/utils.py:57:    original_pythonpath = os.environ.get(\"PYTHONPATH\")\npylint/testutils/utils.py:59:        os.environ[\"PYTHONPATH\"] = new_pythonpath\npylint/testutils/utils.py:61:        # If new_pythonpath is None, make sure to delete PYTHONPATH if present\npylint/testutils/utils.py:62:        del os.environ[\"PYTHONPATH\"]\npylint/testutils/utils.py:67:            os.environ[\"PYTHONPATH\"] = original_pythonpath\npylint/testutils/utils.py:68:        elif \"PYTHONPATH\" in os.environ:\npylint/testutils/utils.py:69:            del os.environ[\"PYTHONPATH\"]\ntests/test_self.py:835:            new_python_path = os.environ.get(\"PYTHONPATH\", \"\").strip(\":\")\ntests/test_self.py:837:                # Appending a colon to PYTHONPATH should not break path stripping\ntests/test_self.py:850:            python_path = f\"{os.environ.get('PYTHONPATH', '').strip(':')}:.\"\ntests/testutils/test_testutils_utils.py:54:    python_path = os.environ.get(\"PYTHONPATH\")\ntests/testutils/test_testutils_utils.py:56:        assert os.environ.get(\"PYTHONPATH\") == python_path\ntests/testutils/test_testutils_utils.py:58:        os.environ[\"PYTHONPATH\"] = new_pythonpath\ntests/testutils/test_testutils_utils.py:59:        assert os.environ.get(\"PYTHONPATH\") == new_pythonpath\ntests/testutils/test_testutils_utils.py:60:    assert os.environ.get(\"PYTHONPATH\") == python_path\ntests/testutils/test_testutils_utils.py:64:    python_path = os.environ.get(\"PYTHONPATH\")\ntests/testutils/test_testutils_utils.py:67:        assert os.environ.get(\"PYTHONPATH\") == new_pythonpath\ntests/testutils/test_testutils_utils.py:69:        os.environ[\"PYTHONPATH\"] = newer_pythonpath\ntests/testutils/test_testutils_utils.py:70:        assert os.environ.get(\"PYTHONPATH\") == newer_pythonpath\ntests/testutils/test_testutils_utils.py:71:    assert os.environ.get(\"PYTHONPATH\") == python_path\n",
+        "returncode": 0,
+        "timestamp": 1796550561.852844,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call-0004",
+      "output": "<returncode>0</returncode>\n<output>\n     1\t#!/usr/bin/env python\n     2\t\n     3\t# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html\n     4\t# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE\n     5\t# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt\n     6\t\n     7\timport pylint\n     8\t\n     9\tpylint.modify_sys_path()\n    10\tpylint.run_pylint()\n     1\t# Licensed under the GPL: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html\n     2\t# For details: https://github.com/PyCQA/pylint/blob/main/LICENSE\n     3\t# Copyright (c) https://github.com/PyCQA/pylint/blob/main/CONTRIBUTORS.txt\n     4\t\n     5\t# pylint: disable=too-many-public-methods\n     6\t\n     7\tfrom __future__ import annotations\n     8\t\n     9\timport configparser\n    10\timport contextlib\n    11\timport json\n    12\timport os\n    13\timport platform\n    14\timport re\n    15\timport subprocess\n    16\timport sys\n    17\timport tempfile\n    18\timport textwrap\n    19\timport warnings\n    20\tfrom collections.abc import Iterator\n    21\tfrom copy import copy\n    22\tfrom io import BytesIO, StringIO\n    23\tfrom os.path import abspath, dirname, join\n    24\tfrom pathlib import Path\n    25\tfrom typing import TYPE_CHECKING, Any, TextIO\n    26\tfrom unittest import mock\n    27\tfrom unittest.mock import patch\n    28\t\n    29\timport pytest\n    30\tfrom py._path.local import LocalPath  # type: ignore[import]\n    31\t\n    32\tfrom pylint import extensions, modify_sys_path\n    33\tfrom pylint.constants import MAIN_CHECKER_NAME, MSG_TYPES_STATUS\n    34\tfrom pylint.lint.pylinter import PyLinter\n    35\tfrom pylint.message import Message\n    36\tfrom pylint.reporters import JSONReporter\n    37\tfrom pylint.reporters.text import BaseReporter, ColorizedTextReporter, TextReporter\n    38\tfrom pylint.testutils._run import _add_rcfile_default_pylintrc\n    39\tfrom pylint.testutils._run import _Run as Run\n    40\tfrom pylint.testutils.utils import (\n    41\t    _patch_streams,\n    42\t    _test_cwd,\n    43\t    _test_environ_pythonpath,\n    44\t    _test_sys_path,\n    45\t)\n    46\tfrom pylint.utils import utils\n    47\t\n    48\tif sys.version_info >= (3, 11):\n    49\t    import tomllib\n    50\telse:\n    51\t    import tomli as tomllib\n    52\t\n    53\t\n    54\tif TYPE_CHECKING:\n    55\t    from pylint.reporters.ureports.nodes import Section\n    56\t\n    57\tHERE = abspath(dirname(__file__))\n    58\tCLEAN_PATH = re.escape(dirname(dirname(__file__)) + os.path.sep)\n    59\tUNNECESSARY_LAMBDA = join(\n    60\t    HERE, \"functional\", \"u\", \"unnecessary\", \"unnecessary_lambda.py\"\n    61\t)\n    62\t\n    63\t\n    64\t@contextlib.contextmanager\n    65\tdef _configure_lc_ctype(lc_ctype: str) -> Iterator:\n    66\t    lc_ctype_env = \"LC_CTYPE\"\n    67\t    original_lctype = os.environ.get(lc_ctype_env)\n    68\t    os.environ[lc_ctype_env] = lc_ctype\n    69\t    try:\n    70\t        yield\n    71\t    finally:\n    72\t        os.environ.pop(lc_ctype_env)\n    73\t        if original_lctype:\n    74\t            os.environ[lc_ctype_env] = original_lctype\n    75\t\n    76\t\n    77\tclass MultiReporter(BaseReporter):\n    78\t    def __init__(self, reporters: list[BaseReporter]) -> None:\n    79\t        # pylint: disable=super-init-not-called\n    80\t        # We don't call it because there is an attribute \"linter\" that is set inside the base class,\n    81\t        # and we have another setter here using yet undefined attribute.\n    82\t        # I don't think fixing the init order in a test class used once is worth it.\n    83\t        self._reporters = reporters\n    84\t        self.path_strip_prefix = os.getcwd() + os.sep\n    85\t\n    86\t    def on_set_current_module(self, *args: str, **kwargs: Any) -> None:\n    87\t        for rep in self._reporters:\n    88\t            rep.on_set_current_module(*args, **kwargs)\n    89\t\n    90\t    def handle_message(self, msg: Message) -> None:\n   745\t    @staticmethod\n   746\t    def test_modify_sys_path() -> None:\n   747\t        cwd = \"/tmp/pytest-of-root/pytest-0/test_do_not_import_files_from_0\"\n   748\t        default_paths = [\n   749\t            \"/usr/local/lib/python39.zip\",\n   750\t            \"/usr/local/lib/python3.9\",\n   751\t            \"/usr/local/lib/python3.9/lib-dynload\",\n   752\t            \"/usr/local/lib/python3.9/site-packages\",\n   753\t        ]\n   754\t        with _test_sys_path(), patch(\"os.getcwd\") as mock_getcwd:\n   755\t            mock_getcwd.return_value = cwd\n   756\t            paths = [cwd, *default_paths]\n   757\t            sys.path = copy(paths)\n   758\t            with _test_environ_pythonpath():\n   759\t                modify_sys_path()\n   760\t            assert sys.path == paths[1:]\n   761\t\n   762\t            paths = [cwd, cwd, *default_paths]\n   763\t            sys.path = copy(paths)\n   764\t            with _test_environ_pythonpath(\".\"):\n   765\t                modify_sys_path()\n   766\t            assert sys.path == paths[1:]\n   767\t\n   768\t            paths = [cwd, \"/custom_pythonpath\", *default_paths]\n   769\t            sys.path = copy(paths)\n   770\t            with _test_environ_pythonpath(\"/custom_pythonpath\"):\n   771\t                modify_sys_path()\n   772\t            assert sys.path == paths[1:]\n   773\t\n   774\t            paths = [cwd, \"/custom_pythonpath\", cwd, *default_paths]\n   775\t            sys.path = copy(paths)\n   776\t            with _test_environ_pythonpath(\"/custom_pythonpath:\"):\n   777\t                modify_sys_path()\n   778\t            assert sys.path == [paths[1]] + paths[3:]\n   779\t\n   780\t            paths = [\"\", cwd, \"/custom_pythonpath\", *default_paths]\n   781\t            sys.path = copy(paths)\n   782\t            with _test_environ_pythonpath(\":/custom_pythonpath\"):\n   783\t                modify_sys_path()\n   784\t            assert sys.path == paths[2:]\n   785\t\n   786\t            paths = [cwd, cwd, \"/custom_pythonpath\", *default_paths]\n   787\t            sys.path = copy(paths)\n   788\t            with _test_environ_pythonpath(\":/custom_pythonpath:\"):\n   789\t                modify_sys_path()\n   790\t            assert sys.path == paths[2:]\n   791\t\n   792\t            paths = [cwd, cwd, *default_paths]\n   793\t            sys.path = copy(paths)\n   794\t            with _test_environ_pythonpath(\":.\"):\n   795\t                modify_sys_path()\n   796\t            assert sys.path == paths[1:]\n   797\t            sys.path = copy(paths)\n   798\t            with _test_environ_pythonpath(f\":{cwd}\"):\n   799\t                modify_sys_path()\n   800\t            assert sys.path == paths[1:]\n   801\t\n   802\t            sys.path = copy(paths)\n   803\t            with _test_environ_pythonpath(\".:\"):\n   804\t                modify_sys_path()\n   805\t            assert sys.path == paths[1:]\n   806\t            sys.path = copy(paths)\n   807\t            with _test_environ_pythonpath(f\"{cwd}:\"):\n   808\t                modify_sys_path()\n   809\t            assert sys.path == paths[1:]\n   810\t\n   811\t            paths = [\"\", cwd, *default_paths, cwd]\n   812\t            sys.path = copy(paths)\n   813\t            with _test_environ_pythonpath(cwd):\n   814\t                modify_sys_path()\n   815\t            assert sys.path == paths[1:]\n   816\t\n   817\t    @pytest.mark.parametrize(\n   818\t        \"args\",\ndoc/Makefile:11:PYTHONPATH    =\ndoc/user_guide/usage/run.rst:31:You should pay attention to your ``PYTHONPATH``, since it is a common error\ndoc/whatsnew/2/2.7/full.rst:91:* Fix regression with plugins on PYTHONPATH if latter is cwd\ndoc/development_guide/how_tos/plugins.rst:44:We can run this plugin by placing this module in the PYTHONPATH and invoking\ndoc/development_guide/how_tos/custom_checkers.rst:222:    module's parent directory in your ``PYTHONPATH``\npylint/epylint.py:56:    \"\"\"Extracts the environment PYTHONPATH and appends the current 'sys.path'\npylint/epylint.py:60:    env[\"PYTHONPATH\"] = os.pathsep.join(sys.path)\npylint/__init__.py:83:    Strip out the current working directory from sys.path.\npylint/__init__.py:91:      if PYTHONPATH includes a \":\" at the beginning or the end.\npylint/__init__.py:93:      Don't remove it if PYTHONPATH contains the cwd or '.' as the entry will\npylint/__init__.py:100:    env_pythonpath = os.environ.get(\"PYTHONPATH\", \"\")\npylint/testutils/utils.py:57:    original_pythonpath = os.environ.get(\"PYTHONPATH\")\npylint/testutils/utils.py:59:        os.environ[\"PYTHONPATH\"] = new_pythonpath\npylint/testutils/utils.py:61:        # If new_pythonpath is None, make sure to delete PYTHONPATH if present\npylint/testutils/utils.py:62:        del os.environ[\"PYTHONPATH\"]\npylint/testutils/utils.py:67:            os.environ[\"PYTHONPATH\"] = original_pythonpath\npylint/testutils/utils.py:68:        elif \"PYTHONPATH\" in os.environ:\npylint/testutils/utils.py:69:            del os.environ[\"PYTHONPATH\"]\ntests/test_self.py:835:            new_python_path = os.environ.get(\"PYTHONPATH\", \"\").strip(\":\")\ntests/test_self.py:837:                # Appending a colon to PYTHONPATH should not break path stripping\ntests/test_self.py:850:            python_path = f\"{os.environ.get('PYTHONPATH', '').strip(':')}:.\"\ntests/testutils/test_testutils_utils.py:54:    python_path = os.environ.get(\"PYTHONPATH\")\ntests/testutils/test_testutils_utils.py:56:        assert os.environ.get(\"PYTHONPATH\") == python_path\ntests/testutils/test_testutils_utils.py:58:        os.environ[\"PYTHONPATH\"] = new_pythonpath\ntests/testutils/test_testutils_utils.py:59:        assert os.environ.get(\"PYTHONPATH\") == new_pythonpath\ntests/testutils/test_testutils_utils.py:60:    assert os.environ.get(\"PYTHONPATH\") == python_path\ntests/testutils/test_testutils_utils.py:64:    python_path = os.environ.get(\"PYTHONPATH\")\ntests/testutils/test_testutils_utils.py:67:        assert os.environ.get(\"PYTHONPATH\") == new_pythonpath\ntests/testutils/test_testutils_utils.py:69:        os.environ[\"PYTHONPATH\"] = newer_pythonpath\ntests/testutils/test_testutils_utils.py:70:        assert os.environ.get(\"PYTHONPATH\") == newer_pythonpath\ntests/testutils/test_testutils_utils.py:71:    assert os.environ.get(\"PYTHONPATH\") == python_path\n</output>"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDJiZmJiNTBjYmYyYzE4OTAwNmIxNTJmYTFmMjc4ODdkMjkzNTdmNTAzOTdlOTdmYmU=",
+      "created_at": 1796550562,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-6-luna",
+      "object": "response",
+      "output": [
+        {
+          "id": "item-0009",
+          "summary": [],
+          "type": "reasoning",
+          "content": []
+        },
+        {
+          "id": "item-0010",
+          "summary": [],
+          "type": "reasoning",
+          "content": []
+        },
+        {
+          "arguments": "{\"command\":\"cd /repo && python - <<'PY'\\nimport runpy, sys\\nimport pylint\\npylint.run_pylint = lambda: None\\nsys.path.insert(0, 'something')\\nbefore = sys.path[:3]\\nrunpy.run_module('pylint', run_name='__main__', alter_sys=True)\\nprint('before:', before)\\nprint('after:', sys.path[:3])\\nPY\"}",
+          "call_id": "call-0005",
+          "name": "bash",
+          "type": "function_call",
+          "id": "item-0011",
+          "async_": null,
+          "caller": null,
+          "namespace": null,
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "allowed_callers": null,
+          "async_": null,
+          "defer_loading": null,
+          "description": "Execute a bash command",
+          "output_schema": null
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": 2400,
+      "previous_response_id": null,
+      "reasoning": {
+        "context": "all_turns",
+        "effort": "medium",
+        "mode": "standard",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 11758,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 8852,
+          "cached_tokens_details": null,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": null,
+          "cache_write_tokens": 2903,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 2903
+          }
+        },
+        "output_tokens": 667,
+        "output_tokens_details": {
+          "audio_tokens": null,
+          "reasoning_tokens": 557,
+          "text_tokens": null
+        },
+        "total_tokens": 12425,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "access_programs": null,
+      "background": false,
+      "completed_at": 1796550568,
+      "frequency_penalty": 0.0,
+      "image": {
+        "context_compression": "disabled"
+      },
+      "input_transformations": [],
+      "max_tool_calls": null,
+      "moderation": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_retention": "24h",
+      "service_tier": "default",
+      "tool_usage": {
+        "image_gen": {
+          "input_tokens": 0,
+          "input_tokens_details": {
+            "image_tokens": 0,
+            "text_tokens": 0
+          },
+          "output_tokens": 0,
+          "output_tokens_details": {
+            "image_tokens": 0,
+            "text_tokens": 0
+          },
+          "total_tokens": 0
+        },
+        "web_search": {
+          "num_requests": 0
+        }
+      },
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /repo && python - <<'PY'\nimport runpy, sys\nimport pylint\npylint.run_pylint = lambda: None\nsys.path.insert(0, 'something')\nbefore = sys.path[:3]\nrunpy.run_module('pylint', run_name='__main__', alter_sys=True)\nprint('before:', before)\nprint('after:', sys.path[:3])\nPY",
+            "tool_call_id": "call-0005"
+          }
+        ],
+        "cost": 0.0007851949999999999,
+        "timestamp": 1796550568.878337
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "bash: line 1: python: command not found\n",
+        "returncode": 127,
+        "timestamp": 1796550568.942415,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call-0005",
+      "output": "<returncode>127</returncode>\n<output>\nbash: line 1: python: command not found\n</output>"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDJiZmJiNTBjYmYyYzE4OTAwNmIxNTJmYTkwY2E4ODdkMjkyYTdmOWI5M2M4OTczMTI=",
+      "created_at": 1796550569,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-6-luna",
+      "object": "response",
+      "output": [
+        {
+          "id": "item-0012",
+          "summary": [],
+          "type": "reasoning",
+          "content": []
+        },
+        {
+          "arguments": "{\"command\":\"cd /repo && python3 - <<'PY'\\nimport runpy, sys\\nimport pylint\\npylint.run_pylint = lambda: None\\nsys.path.insert(0, 'something')\\nbefore = sys.path[:3]\\nrunpy.run_module('pylint', run_name='__main__', alter_sys=True)\\nprint('before:', before)\\nprint('after:', sys.path[:3])\\nPY\"}",
+          "call_id": "call-0006",
+          "name": "bash",
+          "type": "function_call",
+          "id": "item-0013",
+          "async_": null,
+          "caller": null,
+          "namespace": null,
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "allowed_callers": null,
+          "async_": null,
+          "defer_loading": null,
+          "description": "Execute a bash command",
+          "output_schema": null
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": 2400,
+      "previous_response_id": null,
+      "reasoning": {
+        "context": "all_turns",
+        "effort": "medium",
+        "mode": "standard",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 12463,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 11755,
+          "cached_tokens_details": null,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": null,
+          "cache_write_tokens": 705,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 705
+          }
+        },
+        "output_tokens": 121,
+        "output_tokens_details": {
+          "audio_tokens": null,
+          "reasoning_tokens": 10,
+          "text_tokens": null
+        },
+        "total_tokens": 12584,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "access_programs": null,
+      "background": false,
+      "completed_at": 1796550570,
+      "frequency_penalty": 0.0,
+      "image": {
+        "context_compression": "disabled"
+      },
+      "input_transformations": [],
+      "max_tool_calls": null,
+      "moderation": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_retention": "24h",
+      "service_tier": "default",
+      "tool_usage": {
+        "image_gen": {
+          "input_tokens": 0,
+          "input_tokens_details": {
+            "image_tokens": 0,
+            "text_tokens": 0
+          },
+          "output_tokens": 0,
+          "output_tokens_details": {
+            "image_tokens": 0,
+            "text_tokens": 0
+          },
+          "total_tokens": 0
+        },
+        "web_search": {
+          "num_requests": 0
+        }
+      },
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /repo && python3 - <<'PY'\nimport runpy, sys\nimport pylint\npylint.run_pylint = lambda: None\nsys.path.insert(0, 'something')\nbefore = sys.path[:3]\nrunpy.run_module('pylint', run_name='__main__', alter_sys=True)\nprint('before:', before)\nprint('after:', sys.path[:3])\nPY",
+            "tool_call_id": "call-0006"
+          }
+        ],
+        "cost": 0.000266475,
+        "timestamp": 1796550571.014166
+      }
+    },
+    {
+      "extra": {
+        "raw_output": "bash: line 1: python3: command not found\n",
+        "returncode": 127,
+        "timestamp": 1796550571.073014,
+        "exception_info": ""
+      },
+      "type": "function_call_output",
+      "call_id": "call-0006",
+      "output": "<returncode>127</returncode>\n<output>\nbash: line 1: python3: command not found\n</output>"
+    },
+    {
+      "id": "resp_bGl0ZWxsbTpjdXN0b21fbGxtX3Byb3ZpZGVyOm9wZW5haTttb2RlbF9pZDpOb25lO3Jlc3BvbnNlX2lkOnJlc3BfMDJiZmJiNTBjYmYyYzE4OTAwNmIxNTJmYWIyYTIwODdkMjkzNjJiNmQ2Y2Q0YjNmYTA=",
+      "created_at": 1796550571,
+      "error": null,
+      "incomplete_details": null,
+      "instructions": null,
+      "metadata": {},
+      "model": "gpt-6-luna",
+      "object": "response",
+      "output": [
+        {
+          "id": "item-0014",
+          "summary": [],
+          "type": "reasoning",
+          "content": []
+        },
+        {
+          "arguments": "{\"command\":\"cd /repo && cat <<'EOF'\\nCOMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\\nDiagnosis (ranked suspects)\\n\\n1. **`pylint/__init__.py`, `modify_sys_path()` — root cause (lines 80–105).** The function documents that the first `sys.path` entry “will always be either `\\\"\\\"` or the working directory” (lines 89–90), then unconditionally executes `sys.path.pop(0)` (line 99). That assumption does not hold when Pylint is invoked through `runpy` with a caller-provided path at index 0. In the reported setup, the entry `\\\"something\\\"` is therefore deleted even though it is not the current-directory entry. The later `PYTHONPATH` handling (lines 100–105) does not validate or restore it. This explains why an extension/library made available through that entry can no longer be imported.\\n\\n2. **`pylint/__main__.py`, module entry point — trigger (lines 7–10).** Executing the package as `__main__` calls `pylint.modify_sys_path()` unconditionally at line 9, so the unsafe removal happens before `run_pylint()` at line 10.\\n\\n3. **`tests/test_self.py`, `test_modify_sys_path()` — coverage gap (lines 745–815).** Existing cases expect removal when the first entry is the mocked cwd or `\\\"\\\"` (for example lines 756–760 and 780–784). They do not cover an unrelated first entry such as `\\\"something\\\"`, so they preserve the function’s assumption without catching the `runpy` case.\\n\\nThe defect is the unconditional index-zero removal, not the extension import itself. The removal should be conditional on the first entry actually representing the current directory (as the report suggests); otherwise caller-provided `sys.path` entries must be retained.\\nEOF\"}",
+          "call_id": "call-0007",
+          "name": "bash",
+          "type": "function_call",
+          "id": "item-0015",
+          "async_": null,
+          "caller": null,
+          "namespace": null,
+          "status": "completed"
+        }
+      ],
+      "parallel_tool_calls": true,
+      "temperature": 1.0,
+      "tool_choice": "auto",
+      "tools": [
+        {
+          "name": "bash",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "The bash command to execute"
+              }
+            },
+            "required": [
+              "command"
+            ],
+            "additionalProperties": false
+          },
+          "strict": true,
+          "type": "function",
+          "allowed_callers": null,
+          "async_": null,
+          "defer_loading": null,
+          "description": "Execute a bash command",
+          "output_schema": null
+        }
+      ],
+      "top_p": 0.98,
+      "max_output_tokens": 2400,
+      "previous_response_id": null,
+      "reasoning": {
+        "context": "all_turns",
+        "effort": "medium",
+        "mode": "standard",
+        "summary": null
+      },
+      "status": "completed",
+      "text": {
+        "format": {
+          "type": "text"
+        },
+        "verbosity": "medium"
+      },
+      "truncation": "disabled",
+      "usage": {
+        "input_tokens": 12623,
+        "input_tokens_details": {
+          "audio_tokens": null,
+          "cached_tokens": 12460,
+          "cached_tokens_details": null,
+          "image_tokens": null,
+          "text_tokens": null,
+          "video_tokens": null,
+          "cache_write_tokens": 160,
+          "cache_write_tokens_details": {
+            "ttl_12h_tokens": 0,
+            "ttl_30m_tokens": 160
+          }
+        },
+        "output_tokens": 775,
+        "output_tokens_details": {
+          "audio_tokens": null,
+          "reasoning_tokens": 350,
+          "text_tokens": null
+        },
+        "total_tokens": 13398,
+        "cost": null
+      },
+      "user": null,
+      "store": true,
+      "access_programs": null,
+      "background": false,
+      "completed_at": 1796550576,
+      "frequency_penalty": 0.0,
+      "image": {
+        "context_compression": "disabled"
+      },
+      "input_transformations": [],
+      "max_tool_calls": null,
+      "moderation": null,
+      "presence_penalty": 0.0,
+      "prompt_cache_retention": "24h",
+      "service_tier": "default",
+      "tool_usage": {
+        "image_gen": {
+          "input_tokens": 0,
+          "input_tokens_details": {
+            "image_tokens": 0,
+            "text_tokens": 0
+          },
+          "output_tokens": 0,
+          "output_tokens_details": {
+            "image_tokens": 0,
+            "text_tokens": 0
+          },
+          "total_tokens": 0
+        },
+        "web_search": {
+          "num_requests": 0
+        }
+      },
+      "top_logprobs": 0,
+      "extra": {
+        "actions": [
+          {
+            "command": "cd /repo && cat <<'EOF'\nCOMPLETE_TASK_AND_SUBMIT_FINAL_OUTPUT\nDiagnosis (ranked suspects)\n\n1. **`pylint/__init__.py`, `modify_sys_path()` — root cause (lines 80–105).** The function documents that the first `sys.path` entry “will always be either `\"\"` or the working directory” (lines 89–90), then unconditionally executes `sys.path.pop(0)` (line 99). That assumption does not hold when Pylint is invoked through `runpy` with a caller-provided path at index 0. In the reported setup, the entry `\"something\"` is therefore deleted even though it is not the current-directory entry. The later `PYTHONPATH` handling (lines 100–105) does not validate or restore it. This explains why an extension/library made available through that entry can no longer be imported.\n\n2. **`pylint/__main__.py`, module entry point — trigger (lines 7–10).** Executing the package as `__main__` calls `pylint.modify_sys_path()` unconditionally at line 9, so the unsafe removal happens before `run_pylint()` at line 10.\n\n3. **`tests/test_self.py`, `test_modify_sys_path()` — coverage gap (lines 745–815).** Existing cases expect removal when the first entry is the mocked cwd or `\"\"` (for example lines 756–760 and 780–784). They do not cover an unrelated first entry such as `\"something\"`, so they preserve the function’s assumption without catching the `runpy` case.\n\nThe defect is the unconditional index-zero removal, not the extension import itself. The removal should be conditional on the first entry actually representing the current directory (as the report suggests); otherwise caller-provided `sys.path` entries must be retained.\nEOF",
+            "tool_call_id": "call-0007"
+          }
+        ],
+        "cost": 0.0005323999999999999,
+        "timestamp": 1796550577.42129
+      }
+    },
+    {
+      "role": "exit",
+      "content": "Diagnosis (ranked suspects)\n\n1. **`pylint/__init__.py`, `modify_sys_path()` — root cause (lines 80–105).** The function documents that the first `sys.path` entry “will always be either `\"\"` or the working directory” (lines 89–90), then unconditionally executes `sys.path.pop(0)` (line 99). That assumption does not hold when Pylint is invoked through `runpy` with a caller-provided path at index 0. In the reported setup, the entry `\"something\"` is therefore deleted even though it is not the current-directory entry. The later `PYTHONPATH` handling (lines 100–105) does not validate or restore it. This explains why an extension/library made available through that entry can no longer be imported.\n\n2. **`pylint/__main__.py`, module entry point — trigger (lines 7–10).** Executing the package as `__main__` calls `pylint.modify_sys_path()` unconditionally at line 9, so the unsafe removal happens before `run_pylint()` at line 10.\n\n3. **`tests/test_self.py`, `test_modify_sys_path()` — coverage gap (lines 745–815).** Existing cases expect removal when the first entry is the mocked cwd or `\"\"` (for example lines 756–760 and 780–784). They do not cover an unrelated first entry such as `\"something\"`, so they preserve the function’s assumption without catching the `runpy` case.\n\nThe defect is the unconditional index-zero removal, not the extension import itself. The removal should be conditional on the first entry actually representing the current directory (as the report suggests); otherwise caller-provided `sys.path` entries must be retained.\n",
+      "extra": {
+        "exit_status": "Submitted",
+        "submission": "Diagnosis (ranked suspects)\n\n1. **`pylint/__init__.py`, `modify_sys_path()` — root cause (lines 80–105).** The function documents that the first `sys.path` entry “will always be either `\"\"` or the working directory” (lines 89–90), then unconditionally executes `sys.path.pop(0)` (line 99). That assumption does not hold when Pylint is invoked through `runpy` with a caller-provided path at index 0. In the reported setup, the entry `\"something\"` is therefore deleted even though it is not the current-directory entry. The later `PYTHONPATH` handling (lines 100–105) does not validate or restore it. This explains why an extension/library made available through that entry can no longer be imported.\n\n2. **`pylint/__main__.py`, module entry point — trigger (lines 7–10).** Executing the package as `__main__` calls `pylint.modify_sys_path()` unconditionally at line 9, so the unsafe removal happens before `run_pylint()` at line 10.\n\n3. **`tests/test_self.py`, `test_modify_sys_path()` — coverage gap (lines 745–815).** Existing cases expect removal when the first entry is the mocked cwd or `\"\"` (for example lines 756–760 and 780–784). They do not cover an unrelated first entry such as `\"something\"`, so they preserve the function’s assumption without catching the `runpy` case.\n\nThe defect is the unconditional index-zero removal, not the extension import itself. The removal should be conditional on the first entry actually representing the current directory (as the report suggests); otherwise caller-provided `sys.path` entries must be retained.\n"
+      }
+    }
+  ],
+  "trajectory_format": "mini-swe-agent-1.1",
+  "_sanitization": {
+    "purpose": "Review copy; not an API replay file.",
+    "source_sha256": "2223f17efe93fbfdade11350d1f81a1800371fae44370a80fd0de6c84cba9287",
+    "changes": [
+      "Replaced local project/home paths with placeholders.",
+      "Replaced provider IDs with consistent labels, including references in messages.",
+      "Removed billing metadata, opaque encrypted state, and private provider identifiers."
+    ],
+    "change_counts": {
+      "local_path_replacements": 2,
+      "provider_id_replacements": 35,
+      "encrypted_content_fields_removed": 8,
+      "billing_fields_removed": 7,
+      "prompt_cache_key_fields_removed": 7,
+      "safety_identifier_fields_removed": 7
+    },
+    "preserved": "Prompts, readable outputs, commands and results, final diagnosis or scores, settings, timestamps, token usage, estimated costs, and elapsed time; only the documented substitutions apply."
+  }
+}
