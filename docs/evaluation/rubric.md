@@ -14,7 +14,7 @@ A clear explanation can still be wrong, even if it names the right function.
 ## Review process
 
 - The LLM scores all 300 outputs. We each review the same 60 (10 bugs × 2 setups × 3 runs).
-- Fill in the [template](assessment-template.md) independently.
+- Fill in the [sample template](assessment-blank-sample.md) independently.
 - Report how often our scores match each other and the LLM’s scores.
 
 If evidence is uncertain, leave the affected score blank and explain why in
