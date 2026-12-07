@@ -13,7 +13,7 @@ files. Local paths and provider IDs are
 replaced; billing metadata and opaque encrypted content are removed. Prompts,
 readable outputs, settings, usage, costs, and scores are otherwise preserved.
 
-Raw originals were removed after verifying that the research data was preserved.
+Kristina’s original logs were removed after verification. Stipe’s raw originals are retained locally under ignored `data/raw-run-backups/manual-evaluation/`; do not commit them.
 `_sanitization.source_sha256` and older judge `run_sha256` values identify files
 before cleaning, not the current files. Large `structure.json` and
 `dependencies.json` files stay local and can be regenerated.
