@@ -6,27 +6,26 @@ Does a map of a project's modules and dependencies help a language model find an
 
 ## Experiment
 
-For each of **50 bugs from SWE-bench Verified**, we compare two setups:
+We compare two conditions on **50 bugs from SWE-bench Verified**:
 
-- **Baseline:** the model reads the bug report and can search the code as it was before the fix.
-- **With a map:** the model gets the same report and tools, plus a map built from the code alone.
+- **Baseline:** the model receives the bug report and can explore the code before the fix.
+- **With a map:** the model receives the same report and tools, plus a dependency map built from the code.
 
-We run each setup three times in fresh sessions (**300 runs**). We keep the fix hidden until scoring, then compare the locations the model identifies with the actual fix. We also review each explanation and record time and cost.
+Each condition is run three times in fresh sessions (**300 runs in total**). The fix is hidden until evaluation. We assess bug localization, explanation quality, time, and cost.
 
-The fixed [case list](docs/evaluation/cases.json) contains pilot `astropy__astropy-12907` and 49 random cases.
-Kristina runs cases 1–25; Stipe runs cases 26–50, with three repetitions per setup.
-To reproduce the selection, use the [pinned dataset revision](src/cases/load_case.py), sort the other 499 IDs, and apply `random.Random(42).sample(ids, 49)` in Python 3.12.16.
+The [case list](docs/evaluation/cases.json) contains the pilot `astropy__astropy-12907` and 49 randomly selected cases. Kristina runs cases 1–25 and Stipe runs cases 26–50.
+
+To reproduce the selection, use the [pinned dataset revision](src/cases/load_case.py), sort the remaining 499 IDs, and apply `random.Random(42).sample(ids, 49)` in Python 3.12.16.
 
 ## Deadlines (2026)
 
-- **19 Nov, midnight:** midway report only.
-- **16 Dec:** final report and materials to reproduce the study.
+- **19 Nov:** midway report (midnight).
+- **16 Dec:** final report and reproduction materials.
 - **17 Dec:** five-minute group presentation.
 
 ## Local setup
 
-Use Python 3.12.16 (recorded in `.python-version`) and one environment named `.venv`.
-With uv installed:
+Install Python 3.12.16 and create a virtual environment using uv:
 
 ```bash
 uv python install 3.12.16
@@ -35,88 +34,106 @@ source .venv/bin/activate
 python -m pip install -r requirements.txt
 ```
 
-`requirements.txt` pins the direct baseline dependencies, including LiteLLM MCP
-support. Transitive dependencies are not fully locked.
+Required packages and their versions are listed in requirements.txt.
 
-For the baseline, start Docker and download its image:
+Start Docker and configure the diagnosis model:
 
 ```bash
 docker pull debian:bookworm-slim
 export OPENAI_MODEL="gpt-6-luna"
 ```
 
-Set `OPENAI_API_KEY` in your local shell without committing it. Each diagnosis
-uses the API billing associated with your key. Judging uses a separate `OPENAI_JUDGE_API_KEY`.
-If the keys are in your local `.env`, load them with `set -a; source .env; set +a`.
-In an IDE, select `.venv/bin/python` as the interpreter.
+Set `OPENAI_API_KEY` in your local `.env` file for diagnoses and judging.
+Never commit the key. Load the file with:
 
-## Diagnosing the first Astropy bug
+```bash
+set -a; source .env; set +a
+```
 
-Pilot pipeline for `astropy__astropy-12907` (change `case_id` below for another assigned case):
+In your IDE, select `.venv/bin/python` as the interpreter.
 
-1. Get the SWE-bench issue and the Astropy code from before the fix.
-2. Give the agent the issue and access to the code. Save its diagnosis.
-3. Build a compact dependency tree from that same code.
-4. Run a fresh agent with the same issue, code, and settings, adding the tree to the prompt. Save its diagnosis.
-5. Manually compare both diagnoses with the reference fix. Record the time and cost of each run.
+## Running the experiment
 
-After installing the Python dependencies, run these commands from the project
-root with `.venv` active. They work with an empty or missing `runs/` folder.
+Run the following commands from the project root with `.venv` active. The example uses the Astropy pilot, but you can replace `case_id` with any assigned case.
+
+### Prepare the code and dependency map
 
 ```bash
 case_id="astropy__astropy-12907"
 case_runs="runs/$case_id"
 
-# Download the Astropy source as it was before the fix (or reuse the local copy).
+# Download or reuse the code before the fix.
 source_folder="$(python -m src.cases.load_case --case "$case_id")"
 
-# Parse the Python files with Tree-sitter. This also creates runs/.
+# Extract the code structure using Tree-sitter.
 python -m src.maps.extract_structure "$source_folder" "$case_runs/maps/structure.json"
 
-# Read the structure and write the file-to-file imports.
+# Build file-to-file dependencies.
 python -m src.maps.build_dependencies "$case_runs/maps/structure.json" "$case_runs/maps/dependencies.json"
 
-# Turn those imports into the text tree the model will receive.
+# Generate the dependency tree.
 python -m src.maps.render_dependency_tree "$case_runs/maps/dependencies.json" "$case_runs/maps/tree.txt"
 ```
 
-For the two paid diagnoses, use the same terminal and model settings. Each command starts a fresh agent
-and saves its own result.
+The scripts create the required `runs/` directories automatically.
+
+### Run the diagnoses
+
+Use the same model and settings for both conditions:
 
 ```bash
-python -m src.baseline --case "$case_id" --repetition 1  # Original issue
-python -m src.baseline --case "$case_id" --repetition 1 --tree "$case_runs/maps/tree.txt"  # Issue plus tree
+# Baseline
+python -m src.baseline --case "$case_id" --repetition 1
+
+# With a dependency map
+python -m src.baseline --case "$case_id" --repetition 1 --tree "$case_runs/maps/tree.txt"
 ```
 
-Repeat with `--repetition 2` and `--repetition 3`. Results are saved under
-`runs/<case-id>/diagnoses/<baseline|with-tree>/run-N.json`; existing runs are not overwritten.
-Keep incomplete attempts without increasing their call limit.
+Repeat both commands with `--repetition 2` and `--repetition 3`.
 
-LiteLLM estimates the cost from OpenAI’s token counts and the model’s prices.
-mini-SWE-agent saves each run’s estimate in USD under `info.model_stats.instance_cost`. The script also prints it.
-Add all six estimates for the case total. Each run allows up to 9 calls.
-After each call, the agent stops if the estimated total is $0.01 or more.
+Each command starts a fresh agent. Results are saved in `runs/<case-id>/diagnoses/<baseline|with-tree>/run-N.json` without overwriting existing runs.
 
-Open the two JSON files printed by the commands. Compare their `info.submission`
-texts side by side.
+Each run allows up to 9 calls and stops after a call if the estimated cost reaches $0.01. Keep incomplete runs without increasing the call limit.
+
+The diagnosis is stored in `info.submission` and the estimated cost in USD in `info.model_stats.instance_cost`. Add the six run costs to calculate the total cost per case.
 
 ## Evaluation
 
-Both researchers independently review the same 60 planned runs (10 non-pilot cases × 2 setups × 3 repetitions).
-Record correctness, clarity, and short reasons in your assessment file under [docs/evaluation](docs/evaluation),
-following the [rubric](docs/evaluation/rubric.md), before reading the judge's or the other reviewer's scores.
-Leave ratings blank for missing diagnoses and explain why.
+### Human evaluation
 
-The judge uses GPT-6.2 Astra with medium reasoning and the same rubric. Prepare
-`runs/<case-id>/evaluation/reference.json` with `instance_id`, `problem_statement`, `patch`,
-and `source_context` (relevant pre-fix code with filenames and line numbers).
-Then score the submitted diagnoses:
+Both students independently review the same 60 planned runs (10 non-pilot cases × 2 conditions × 3 repetitions).
+
+Record correctness, clarity, and short justifications in your assessment file under [docs/evaluation](docs/evaluation), using the [rubric](docs/evaluation/rubric.md).
+
+Complete your assessment before reading the judge's or the other researcher's scores.
+
+### Automated evaluation
+
+We use GPT-6.2 Astra with medium reasoning and the same rubric. The judge receives the issue, developer diff, diagnosis, and rubric. The issue and diff come from the pinned SWE-bench Verified dataset. No additional source code is provided.
+
+Use the Batch API:
 
 ```bash
-python -m src.judge "$case_id" baseline --repetition 1
-python -m src.judge "$case_id" with-tree --repetition 1
+python -m src.judge_batch prepare all --label official
+python -m src.judge_batch submit all --label official
+python -m src.judge_batch status all --label official
 ```
 
-Repeat for repetitions 2 and 3; use `--dry-run` to inspect a prompt without an API call.
-Compare the judge's ratings with the independent human ratings.
-See [runs](runs/README.md) for saved files and cleaning before commit, and [observations](docs/evaluation/observations.md) for progress.
+The runner automatically reads `OPENAI_API_KEY` from the project's `.env` file.
+If the key is missing or empty, the runner stops.
+
+- `prepare`: creates the batch without API calls.
+- `submit`: starts paid processing.
+- `status`: checks progress and saves completed results and costs.
+
+Use a case ID instead of `all` to evaluate a single case. Both conditions and all repetitions are included, skipping missing diagnoses.
+
+Official results are saved directly in `judgeResults/`, which is not ignored by Git:
+
+- `<case-id>/<condition>/run-N.json`: evaluation results.
+- `costs.json`: token usage and estimated cost.
+- `state.json`, `batch.json` and JSONL files: batch progress, requests and responses.
+
+The label names the batch; it does not add a folder inside `judgeResults/`.
+
+Compare the judge's scores with the independent human assessments.
