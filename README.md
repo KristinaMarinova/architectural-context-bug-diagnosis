@@ -77,6 +77,17 @@ python -m src.maps.render_dependency_tree "$case_runs/maps/dependencies.json" "$
 
 The scripts create the required `runs/` directories automatically.
 
+To measure an existing map again from its local source snapshot:
+
+```bash
+python -m src.maps.measure_timings "$case_id" "$source_folder"
+```
+
+This records parsing, import resolution, and rendering time in `maps/timing.json`.
+It checks that the rebuilt map matches `tree.txt` and refuses to overwrite a timing.
+Downloads and file saving are excluded from the measured time.
+It does not run diagnoses or judging.
+
 ### Run the diagnoses
 
 Use the same model and settings for both conditions:
