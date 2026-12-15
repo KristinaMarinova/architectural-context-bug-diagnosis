@@ -1,0 +1,236 @@
+\documentclass[11pt,letterpaper]{article}
+
+% Section order and page limit follow NCA_Final_Report_Template.docx.
+\usepackage[margin=1in]{geometry}
+\usepackage{fontspec}
+\usepackage{graphicx}
+\usepackage{booktabs,tabularx,array,enumitem}
+\usepackage[hidelinks]{hyperref}
+\linespread{1.05}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\setlength{\textfloatsep}{14pt plus 2pt minus 2pt}
+\setlist{nosep,leftmargin=*}
+\raggedbottom
+\widowpenalty=10000
+\clubpenalty=10000
+\emergencystretch=1.5em
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+
+\begin{center}
+  {\LARGE\bfseries Architectural Context for Bug Diagnosis with LLMs\par}
+  \vspace{6pt}
+  {\large Kristina Marinova and Stipe Peran\par}
+\end{center}
+
+\section*{Abstract}
+
+Finding the cause of a bug can be difficult when the relevant code is spread across many files. An overview of the project structure may help a large language model (LLM) understand how these files connect and where to look. This study tests whether a compact dependency map improves bug diagnosis. The experiment compares the same agent with and without the map on 50 SWE-bench Verified bugs. Three runs per bug and condition give 300 attempts. Predicted locations are checked against developer patches, while an LLM judge and a sample of human assessments evaluate the explanations. With the map, mean elapsed run time falls from 23.90 to 22.41 seconds, excluding map preparation. Only elapsed run time showed a statistically significant difference between the two conditions. Estimated diagnosis cost rises from \$0.532 to \$0.609. Completion and function localization show small gains, but there is no clear evidence of better diagnosis quality. The findings suggest that this form of architectural context can reduce elapsed run time at a higher API cost. Map preparation reduces the estimated time saving, making reuse important. The small sample and mostly positive explanation ratings limit how widely these findings can be applied.
+
+\section{Introduction}
+
+Bug diagnosis requires searching source files and understanding how software components connect. Architectural context provides an overview of the project structure and these connections. LLM agents can explore repositories through searches and file reads, but a limited model-call budget restricts how much code they can inspect. Providing an overview may help them identify relevant files, although it adds input text and may omit useful information.
+
+SWE-bench tests whether language models can fix real software bugs~\cite{jimenez2024swebench}. Our study uses these cases to evaluate bug diagnosis: identifying the relevant files and functions and explaining the cause. The agent generates no patch, so the evaluation does not measure test-based repair correctness.
+
+We study architectural context in the form of a compact import-based dependency map. Comparing the same agent with and without this map shows whether the supplied context improves diagnosis quality or reduces elapsed run time enough to justify its cost.
+
+\section{Approach}
+
+The architectural context supplied to the agent is a dependency map built from pre-fix source code. Tree-sitter parses Python files, and imports are resolved within the repository. The text tree contains at most two directory levels, three files per directory, and three imports per file. Files are prioritized by how many other files import them, with ties resolved by path.
+
+Map construction uses static analysis, without an LLM, issue description, or developer patch. This is a limited form of architectural context: it shows selected static import relationships and does not describe the full software architecture or runtime behaviour. Its size limits may exclude files relevant to the diagnosis.
+
+The experiment uses \href{https://mini-swe-agent.com/latest/}{mini-SWE-agent} with GPT-6 Luna. The \textbf{baseline condition} provides the issue description. The \textbf{map condition} adds architectural context through the dependency map. Both use identical tools, instructions, and limits. The agent explores read-only source through Bash in a Docker container with disabled networking. It returns ranked locations, source lines, and an explanation. All interactions and resource use are recorded, including unfinished attempts.
+
+\section{Study Design}
+
+We compare the same agent with and without a dependency map to study its effect on diagnosis quality and resource use. The following questions guide the comparison.
+
+\subsection{Research questions}
+
+\begin{enumerate}[label=\textbf{RQ\arabic*.}]
+  \item Does architectural context improve Top-1 file and function localization?
+  \item Does architectural context improve explanation correctness and clarity?
+  \item How does architectural context affect completion, calls, time, and estimated cost?
+\end{enumerate}
+
+\subsection{Cases and settings}
+
+SWE-bench Verified contains 500 human-validated tasks~\cite{verified2024}. Our fixed sample includes the Astropy pilot and 49 other bugs selected from sorted IDs using seed 42. The 50 bugs cover 10 Python repositories. Of these bugs, 23 come from Django. Each bug has three fresh runs per condition, giving 150 attempts per condition and 300 in total.
+
+All recorded runs use mini-SWE-agent 2.4.6 and \texttt{openai/gpt-6-luna}. Each attempt allows nine model calls, 2,400 output tokens per call, and an estimated cost of \$0.01, checked after each call. Temperature and reasoning effort use provider defaults. Both conditions receive the same pre-fix source code, with the developer patch and separate evaluation test patch hidden. Failed attempts remain in the analysis without raised limits or replacement by successful retries.
+
+\subsection{Evaluation}
+
+\textbf{Localization.} A Python script automatically checks whether the agent's first predicted file and function (Top-1) match the locations changed in the developer's fix. Lower-ranked candidates receive no credit. For multi-file patches, any matching target counts. Tree-sitter maps changed lines to the innermost function in the pre-fix source code. Correct function localization requires the correct file and an unambiguous function name. Four bugs have no identifiable pre-fix function target, leaving 46 bugs, or 138 planned attempts per condition, for this measure.
+
+We reviewed the script's results to check that the comparisons were correct. The comparison rules and checks are available in the repository. A diagnosis may still explain the bug correctly even if it points to a different location from the one changed in the fix.
+
+\begin{samepage}
+\textbf{Explanation quality.} The rubric scores correctness and clarity separately as Yes or No. Correctness assesses whether the explanation identifies a cause supported by the evidence. Clarity assesses whether it connects the claimed cause to the observed symptom. An explanation can therefore be clear but incorrect.
+\par
+\end{samepage}
+
+Of the 300 attempts, 281 produced a final diagnosis. GPT-6.2 Astra judges each of these once through the Batch API, using medium reasoning. It receives the issue, developer patch, diagnosis, and rubric, without additional source files. The judge was not told whether the diagnosis came from a run with or without the dependency map. The remaining 19 attempts reached a run limit without submitting a diagnosis, so the judge could not score them.
+
+Both human reviewers assess the same 10 non-pilot bugs, selected independently of outcomes. Of 60 planned outputs, 58 contain a diagnosis. The protocol requires scores to be recorded before reading the other reviewer's or judge's scores.
+
+\subsection{Measurements and analysis}
+
+\textbf{Which runs count.} All attempts count towards completion, calls, time, token use, and cost. This includes unfinished runs and calls with formatting errors. For localization, we report results both for completed diagnoses and for all attempts where the measure applies. In the second comparison, unfinished attempts count as failures. Only completed diagnoses receive explanation scores. Costs are estimated from recorded token use and prices, rather than taken from invoices.
+
+\textbf{Variation between repetitions.} For completion and localization, we calculate a success rate for each of the three repetitions. We report the average and sample standard deviation (SD). The SD shows how much these rates vary between repetitions.
+
+\textbf{Time measurements.} Elapsed run time includes starting the container, setting up the agent, and running it. It excludes source downloads and map construction. Startup and API delays can affect this time. Map preparation is measured separately and includes reading the code, finding import relationships, and producing the map, but not downloads or file saving. Timings are available for all 50 maps. Each map is reused for three runs.
+
+\textbf{Comparing the two setups.} For each bug, we average its three runs with the map and its three runs without it, then compare these averages. This keeps related runs together instead of treating all 300 attempts as independent.
+
+We use 50,000 paired bootstrap samples (seed 20261213) to estimate uncertainty in the average differences. This means repeatedly resampling bugs while keeping each bug's results from both setups together. We report 95\% confidence intervals for these differences.
+
+A two-sided exact sign test checks whether more bugs favour one setup than the other. Bugs with equal results are left out of this test. It checks the direction of the differences, while the confidence intervals describe the average size of the changes.
+
+We test six measures: completion, file localization, function localization, calls, time, and cost. Testing several measures creates more opportunities to mistake random variation for a real difference. To reduce this risk, we adjust the p-values using Holm correction. A result is considered statistically significant when its adjusted p-value is below 0.05. The confidence intervals are reported without this adjustment.
+
+\subsection{Limitations}
+
+\textbf{Generalizability.} The experiment tests one model and one form of architectural context, an import-based dependency map, with many cases from Django. Related bugs within repositories, the reused pilot, and possible exposure to benchmark data during model training limit generalizability.
+
+\textbf{Evaluation validity.} Developer-patch matching may miss valid alternative diagnoses. The small human sample and few negative ratings limit judge assessment. One judgment per diagnosis does not measure repeatability.
+
+\textbf{Measurement validity.} API delays, caching, and the machine can affect timing. Run-order randomization was not established. Combined preparation and elapsed run time is an estimate, not a direct full-workflow measurement.
+
+\subsection{Use of generative AI}
+
+Generative AI, including Codex, was used to assist with implementation, statistical analysis, localization checks, and polishing this report. It also helped with understanding the manual evaluation cases and reviewing some manual assessments.
+
+\section{Results and Discussion}
+
+\subsection{Completion and diagnosis quality}
+
+The map condition produces three additional diagnoses, an observed completion gain of 2.0 percentage points (Table~\ref{tab:quality}). Of 19 unfinished attempts, 18 reach the call limit and one the cost limit. Among completed diagnoses, file localization is nearly unchanged and function localization is slightly higher.
+
+\begin{table}[!htb]
+\centering
+\small
+\begin{tabularx}{\textwidth}{Yrr}
+\toprule
+Measure & Baseline & With map \\
+\midrule
+Completed / all attempts & 139/150 (92.7\%) & 142/150 (94.7\%) \\
+Correct file / completed & 134/139 (96.4\%) & 137/142 (96.5\%) \\
+Correct function / eligible completed & 111/128 (86.7\%) & 117/132 (88.6\%) \\
+Correct file / all attempts & 134/150 (89.3\%) & 137/150 (91.3\%) \\
+Correct function / eligible attempts & 111/138 (80.4\%) & 117/138 (84.8\%) \\
+Judge-rated correct / completed & 139/139 (100\%) & 140/142 (98.6\%) \\
+Judge-rated clear / completed & 139/139 (100\%) & 142/142 (100\%) \\
+\bottomrule
+\end{tabularx}
+\normalsize
+\caption{Completion and diagnosis quality. Function scores exclude four bugs without a pre-fix function target. Each row shows its denominator.}
+\label{tab:quality}
+\end{table}
+
+Average rates alone do not show how much results change between repetitions, so we also report the standard deviation (SD). Completion and localization rates varied more with the map (Table~\ref{tab:changes}). For example, completion SD was 3.1 percentage points with the map and 1.2 without it. The map therefore gave higher average completion, but the results varied more between repetitions. With only three repetitions, we cannot draw a strong conclusion about long-term consistency.
+
+Table~\ref{tab:changes} also reports changes across all attempts. All three confidence intervals include zero, so the observed gains do not provide clear evidence of improved completion or localization. Function localization improves for 8 bugs, is unchanged for 35, and worsens for 3.
+
+\begin{table}[!htb]
+\centering
+\small
+\begin{tabularx}{\textwidth}{Yrrrr}
+\toprule
+Measure & Baseline & With map & Change & 95\% confidence interval \\
+\midrule
+Completion & 92.7 (1.2) & 94.7 (3.1) & +2.00 & −1.33 to +5.33 \\
+First-ranked file & 89.3 (1.2) & 91.3 (2.3) & +2.00 & −1.33 to +5.33 \\
+First-ranked function & 80.4 (2.2) & 84.8 (4.3) & +4.35 & −1.45 to +10.87 \\
+\bottomrule
+\end{tabularx}
+\normalsize
+\caption{Completion and localization across all applicable attempts, including unfinished runs. Baseline and map entries show mean percentage (SD in percentage points) across three repetitions. Changes and confidence intervals are in percentage points.}
+\label{tab:changes}
+\end{table}
+
+The judge rates almost all explanations positively, with one additional diagnosis rated correct in the map condition. Both human reviewers agree on all 58 sampled diagnoses. The judge agrees on 57/58 correctness and 58/58 clarity scores, but misses the only human-rated incorrect diagnosis. High agreement therefore provides limited evidence of its ability to detect incorrect explanations.
+
+Explanation correctness and Top-1 localization measure different aspects of diagnosis quality. All ten file localization errors occur in Django 11477 and xarray 3677: the patched location is ranked second in Django, while the xarray diagnosis identifies another part of the same chain of calls.
+
+\subsection{Calls, time, and cost}
+
+The map condition uses 4.8\% fewer model calls and has 6.2\% lower mean elapsed run time, but 14.6\% higher estimated diagnosis cost (Table~\ref{tab:resources}). Elapsed run time is lower for 38 of 50 bugs. The mean reduction is 1.48 seconds per attempt, with a 95\% confidence interval of 0.51--2.38 seconds. Time is the only statistically significant directional difference after Holm correction (\textit{p} = 0.0018).
+
+\begin{table}[!htb]
+\centering
+\begin{tabularx}{\textwidth}{Yrr}
+\toprule
+Measure & Baseline & With map \\
+\midrule
+Total API calls & 1,009 & 961 \\
+Mean elapsed run time (seconds) & 23.90 & 22.41 \\
+Median elapsed run time (seconds) & 23.37 & 21.50 \\
+Total diagnosis cost & \$0.532 & \$0.609 \\
+\bottomrule
+\end{tabularx}
+\caption{Resources for all 150 attempts per condition. Elapsed run time excludes map construction. Costs are estimates in USD.}
+\label{tab:resources}
+\end{table}
+
+Estimated diagnosis cost totals \$1.14. The judge adds about \$1.99, giving \$3.13 for the recorded experiment, excluding local computation.
+
+Figure~\ref{fig:efficiency} shows how the differences vary across bugs. Fewer calls do not always lead to lower cost.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\textwidth]{../../evaluation/analysis/efficiency.pdf}
+\caption{Map minus baseline for each bug's three-run average. Negative values mean fewer calls, less time, or lower cost. Bugs are sorted separately in each panel, so ranks do not identify the same bug across panels. Elapsed run time includes startup and excludes map construction. Costs are estimated for diagnosis only.}
+\label{fig:efficiency}
+\end{figure}
+
+\subsection{Token use and map preparation}
+
+The token comparison covers all 50 bugs and all 300 attempts, including calls with formatting errors. The map condition uses 82.0\% more input tokens, 7.9\% fewer output tokens, and 11.7\% fewer reasoning tokens. Reasoning tokens are included in output tokens. Repeated context counts as input on each call.
+
+Mean first-call input rises from 652 to 10,343 tokens. About 86.0\% of the additional cost comes from the first call, which includes the map. Cached tokens account for 72.9\% of input without the map and 84.6\% with it. Their lower recorded price partly offsets the additional input cost, but does not eliminate the overall increase.
+
+Supplying architectural context through this map shows a trade-off between measured elapsed run time and estimated API cost. Fewer calls and less time may reflect more efficient exploration, but additional input increases cost. The agent's searches and file reads would need to be analysed to establish whether better navigation explains the timing difference.
+
+Constructing all 50 maps takes 95.78 seconds (1.92 per map). Building a map for a single diagnosis gives an estimated mean time of 24.33 seconds, compared with 23.90 seconds for the baseline. Reusing each map across three runs spreads preparation over those attempts, adding 0.64 seconds per attempt. The combined mean is then 23.05 seconds, an estimated 3.5\% reduction. Map reuse therefore matters for the practical time benefit. These estimates exclude downloads and file saving and were not tested for significance.
+
+\section{Related Work}
+
+SWE-bench evaluates software repair using real issues and developer patches~\cite{jimenez2024swebench}. SWE-bench Verified adds human validation~\cite{verified2024}. We reuse these tasks to evaluate diagnosis rather than test-based repair correctness.
+
+RepoGraph uses a repository-level code graph to help agents navigate code and solve software engineering tasks~\cite{ouyang2025repograph}. Our project studies the same broad idea of providing structural context, using a simpler static import map. We evaluate bug locations and explanations, together with time and cost, rather than generated repairs.
+
+Crupi et al. study LLM judges for code generation and summarization and find that even the best tested judge can misjudge output quality~\cite{crupi2025effectiveness}. Our judge evaluates bug explanations, a different task. We therefore compare its ratings with human assessments and use them alongside automatic localization. The small number of negative examples limits this check.
+
+\section{Conclusion and Future Work}
+
+Across 300 attempts, adding architectural context through the dependency map gives modest observed gains in completion and function localization, while file localization and explanation quality remain largely unchanged. There is no clear evidence of improved diagnosis quality. Lower measured elapsed run time is the only statistically significant directional difference after correction for multiple comparisons.
+
+This timing benefit comes with higher input token use and estimated API cost. Including map preparation reduces the estimated time saving, even with map reuse. For this form of architectural context, lower elapsed run time comes with higher processing cost.
+
+Future work could test whether cheaper or less capable models benefit more from architectural context. The high baseline scores among completed diagnoses leave limited room for improvement, a possible ceiling effect. A useful comparison would be a cheaper model with a map against a stronger model without one. This is a hypothesis for future experiments.
+
+Smaller or issue-specific maps and additional repositories could also be tested. Randomized execution order and direct full-workflow timing would strengthen the comparison. A larger unaided human sample with more incorrect diagnoses and repeated LLM judgments would help assess explanation quality.
+
+\section{Replicability}
+
+Code, results, and instructions are available at:
+\begin{center}
+\url{https://github.com/KristinaMarinova/dependency-maps-bug-diagnosis}
+\end{center}
+
+The repository records setup instructions, Python and package versions, the dataset revision, and source commits. Maps, timings, and diagnoses are in \path{runs/}. Official judgments and costs are in \path{judgeResults/}. Cases, human ratings, localization rules, and audits are under \path{docs/evaluation/}. Scripts in \path{docs/evaluation/analysis/} reproduce tables and figures without new model calls. The repository also provides the pilot's \href{https://github.com/KristinaMarinova/dependency-maps-bug-diagnosis/blob/main/docs/prompts/astropy-12907/baseline.md}{baseline prompt} and \href{https://github.com/KristinaMarinova/dependency-maps-bug-diagnosis/blob/main/docs/prompts/astropy-12907/with-tree.md}{map prompt}, plus the \href{https://github.com/KristinaMarinova/dependency-maps-bug-diagnosis/blob/main/src/judge.py}{judge prompt builder} and \href{https://github.com/KristinaMarinova/dependency-maps-bug-diagnosis/blob/main/docs/evaluation/rubric.md}{evaluation rubric}. New runs may differ as model behaviour and response times change.
+
+\clearpage
+\begingroup
+\raggedright
+\bibliographystyle{unsrt}
+\bibliography{references}
+\endgroup
+
+\end{document}

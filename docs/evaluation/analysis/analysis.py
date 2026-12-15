@@ -110,18 +110,26 @@ ax.tick_params(length=0,pad=6)
 ax.grid(axis='x',alpha=.16)
 fig.text(.025,.028,'95% paired bootstrap intervals across bugs. All attempts count, including incomplete runs.'+'\n50 bugs for completion and file localization, 46 for function localization. Three attempts per condition.',fontsize=9)
 export(fig,'localization')
-fig,axes=plt.subplots(1,3,figsize=(10,4.25))
-fig.subplots_adjust(top=.72,bottom=.24,wspace=.32)
-fig.text(.03,.9,'Agent efficiency across 50 bugs',size=16,weight='bold')
-fig.text(.03,.82,'Each dot shows the change in one bug’s three-run average. Negative values favor the map.',size=10)
-for i,ax in enumerate(axes,3):
-    vals=np.sort(diffs[i]*(1000 if i==5 else 1))
-    ax.axhline(0,color=ink,lw=.9)
-    ax.scatter(range(50),vals,c=[teal if v<0 else rust if v>0 else ink for v in vals],s=17)
-    ax.set_title([*labels[:5],'Cost (thousandths of USD)'][i],size=11,weight='bold',color=ink)
-    ax.set_xticks([])
-    ax.spines[:].set_visible(False)
-    ax.grid(axis='y',alpha=.15)
-    ax.text(.5,-.14,f"{sum(vals<0)} lower  ·  {sum(vals==0)} tied  ·  {sum(vals>0)} higher",transform=ax.transAxes,ha='center',fontsize=9)
-fig.text(.03,.045,'Bugs sorted separately for each metric. Time excludes map construction. Cost is estimated for diagnosis only.',size=9)
-export(fig,'efficiency')
+# Keep the report figure compact. Its caption explains the sorting and timing scope.
+figure, axes = plt.subplots(1, 3, figsize=(6.5, 2.35))
+figure.subplots_adjust(left=0.065, right=0.99, top=0.82, bottom=0.28, wspace=0.43)
+panel_titles = ("API calls", "Elapsed run time (s)", "Estimated cost\n(thousandths of USD)")
+for metric_index, (axis, title) in enumerate(zip(axes, panel_titles), start=3):
+    scale = 1000 if metric_index == 5 else 1
+    changes = np.sort(diffs[metric_index] * scale)
+    colours = [teal if value < 0 else rust if value > 0 else ink for value in changes]
+    axis.axhline(0, color=ink, linewidth=0.8)
+    axis.scatter(np.arange(1, len(changes) + 1), changes, c=colours, s=12)
+    axis.set_title(title, fontsize=9, color=ink)
+    axis.set_xticks([1, 25, 50])
+    axis.set_xlabel("Bug rank", fontsize=8)
+    axis.tick_params(labelsize=8, length=2)
+    axis.spines[:].set_visible(False)
+    axis.grid(axis="y", alpha=0.15)
+    axis.set_axisbelow(True)
+    axis.text(
+        0.5, -0.43,
+        f"{sum(changes < 0)} lower / {sum(changes == 0)} tied / {sum(changes > 0)} higher",
+        transform=axis.transAxes, ha="center", fontsize=8,
+    )
+export(figure, 'efficiency')
