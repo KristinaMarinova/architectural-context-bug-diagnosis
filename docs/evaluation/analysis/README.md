@@ -1,6 +1,6 @@
 # Dependency maps and diagnosis
 
-Run `python3 analysis.py /path/to/dependency-maps-bug-diagnosis` with NumPy, SciPy and Matplotlib installed. Supply docs/evaluation/localization-results.json from the audited localization step, the saved runs, assessments and judgeResults. The script reads local data only. Redirect stdout to checks.txt to reproduce the supplementary counts.
+Run `python3 analysis.py /path/to/architectural-context-bug-diagnosis` with NumPy, SciPy and Matplotlib installed. Supply docs/evaluation/localization-results.json from the audited localization step, the saved runs, assessments and judgeResults. The script reads local data only. Redirect stdout to checks.txt to reproduce the supplementary counts.
 
 From the repository root, use an analysis environment with the packages in [requirements.txt](requirements.txt). The saved localization results allow both analyses to run offline.
 
