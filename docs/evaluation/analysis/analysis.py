@@ -64,12 +64,31 @@ metrics=['completed','file','function','calls','seconds','usd']
 labels=['Completion','File Top-1','Function Top-1','API calls','Agent time (s)','Cost (USD)']
 conditions=['baseline','with-tree']
 rng=np.random.default_rng(20261213)
+def repetition_summary(metric, attempts):
+    """Return one success rate per repetition, plus its mean and sample SD."""
+    # Axes are eligible bugs, conditions and repetitions, in that order.
+    for condition, rates in zip(conditions, attempts.mean(axis=0) * 100, strict=True):
+        yield dict(
+            metric=metric,
+            condition=condition,
+            bugs=len(attempts),
+            run_1_pct=rates[0],
+            run_2_pct=rates[1],
+            run_3_pct=rates[2],
+            mean_pct=rates.mean(),
+            sample_sd_pp=rates.std(ddof=1),
+        )
+
+
+repetitions = []
 results=[]
 diffs=[]
 for m,key in enumerate(metrics):
     a=np.array([[[indexed[f'{case}/{cond}/run-{i}'][key] for i in (1,2,3)] for cond in conditions] for case in data],float)
     valid=np.isfinite(a).all(axis=(1,2))
     a=a[valid]
+    if key in ("completed", "file", "function"):
+        repetitions.extend(repetition_summary(key, a))
     means=a.mean(axis=2)
     delta=(means[:,1]-means[:,0])*(100 if m<3 else 1)
     diffs.append(delta)
@@ -84,6 +103,7 @@ for i,r in enumerate(sorted(results,key=lambda r:r['sign_p'])):
     adj=max(adj,min(1,r['sign_p']*(len(results)-i)))
     r['holm_p']=adj
 save('statistics.csv',results)
+save('repetitions.csv', repetitions)
 for cond in conditions:
     s=[r for r in rows if '/'+cond+'/' in r['id'] and r['completed']]
     print(cond,len(s),[(key,sum(v),len(v)) for key in ['file','function','correctness','clarity'] for v in [[r[key] for r in s if r[key]!=None]]])

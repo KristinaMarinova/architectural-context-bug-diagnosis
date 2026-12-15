@@ -17,6 +17,18 @@ The [case list](docs/evaluation/cases.json) contains the pilot `astropy__astropy
 
 To reproduce the selection, use the [pinned dataset revision](src/cases/load_case.py), sort the remaining 499 IDs, and apply `random.Random(42).sample(ids, 49)` in Python 3.12.16.
 
+## Reproduce the report offline
+
+Run these commands from the repository root in a separate Python environment. They use the saved diagnoses, localization results and judge ratings. No API key, Docker container or model calls are needed.
+
+```bash
+python3 -m pip install -r docs/evaluation/analysis/requirements.txt
+python3 docs/evaluation/analysis/analysis.py . > docs/evaluation/analysis/checks.txt
+python3 docs/evaluation/analysis/token_analysis.py . > docs/evaluation/analysis/tokens-checks.txt
+```
+
+The scripts regenerate CSV files and figures in [docs/evaluation/analysis](docs/evaluation/analysis/README.md). For Table 2, use [repetitions.csv](docs/evaluation/analysis/repetitions.csv) for the rates and sample standard deviations and [statistics.csv](docs/evaluation/analysis/statistics.csv) for paired differences and intervals. See the [localization guide](docs/evaluation/localization.md) to rebuild the patch matches separately.
+
 ## Deadlines (2026)
 
 - **19 Nov:** midway report (midnight).

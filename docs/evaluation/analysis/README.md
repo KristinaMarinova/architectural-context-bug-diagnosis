@@ -11,6 +11,10 @@ python3 docs/evaluation/analysis/token_analysis.py . > docs/evaluation/analysis/
 
 See [localization rules](../localization.md), [positive audit](../localization-positive-audit.md) and [token analysis](tokens-notes.md). The figures are available as PNG and PDF.
 
+## Table 2
+
+[repetitions.csv](repetitions.csv) reports success rates by repetition and condition. Each rate uses all eligible bugs (50 for completion and files, 46 for functions). Unfinished attempts count as failures. The mean and sample standard deviation (in percentage points, with a divisor of two) describe variation across the three rates. Round both to one decimal place for the table. The paired intervals in [statistics.csv](statistics.csv) measure uncertainty across bugs.
+
 ## Exploratory analysis
 
 We averaged three attempts per condition for each bug, then compared the two averages for the same bug. Unsubmitted attempts count as zero for successful localization per attempt. Four bugs lack a pre-fix function target. Among submitted diagnoses, file hits were 134/139 and 137/142, and function hits were 111/128 and 117/132 (baseline and map). The latter descriptive comparison uses different denominators.
